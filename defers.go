@@ -31,6 +31,9 @@ func (v *valueBuilder) deferCall(x *ast.DeferStmt) ir.Cmd {
 	if cmd := v.neverRuns(c); cmd != nil {
 		return cmd // every return would run the call
 	}
+	if v.mutexMethod(c) != "" {
+		return v.deferMutex(c)
+	}
 	name, actuals := v.callee(c)
 	if name == "" {
 		v.rejectCall(c)
@@ -58,16 +61,22 @@ func (v *valueBuilder) deferCall(x *ast.DeferStmt) ir.Cmd {
 		saves = append(saves, ir.Assign{Var: cell, Value: arg})
 		args[i] = v.varValue(cell)
 	}
-	d := deferral{call: func() ir.Cmd {
+	return seq.then(block(v.pend(saves, func() ir.Cmd {
 		checks := v.asserts("before", c, c.Pos())
 		return block(append(checks, ir.Call{ID: n, Args: record(args), Result: v.fresh(), Next: ir.Skip{}}))
-	}}
+	})))
+}
+
+// pend adds a call that the next returns run. It returns the commands that the
+// defer statement runs itself, after saves.
+func (v *valueBuilder) pend(saves []ir.Cmd, call func() ir.Cmd) []ir.Cmd {
+	d := deferral{call: call}
 	if v.joins {
 		d.flag = v.declare("deferred", guard.Predeclared(types.Bool), boolLiteral(false))
 		saves = append(saves, ir.Assign{Var: d.flag, Value: boolLiteral(true)})
 	}
 	v.deferred = append(v.deferred, d)
-	return seq.then(block(saves))
+	return saves
 }
 
 // runDeferred runs the pending calls, last one first.
@@ -86,8 +95,8 @@ func (v *valueBuilder) runDeferred() []ir.Cmd {
 // choice translates one branch of an if. It returns the calls that are
 // pending after the branch, if the statements after the if can follow it.
 func (v *valueBuilder) choice(branch ast.Stmt, translate func() ir.Cmd) (ir.Cmd, []deferral) {
-	before, joins := v.deferred, v.joins
-	defer func() { v.deferred, v.joins = before, joins }()
+	before, joins, shared := v.deferred, v.joins, v.shared
+	defer func() { v.deferred, v.joins, v.shared = before, joins, slices.Clip(shared) }()
 	v.deferred, v.joins = slices.Clip(before), branch != nil && !v.terminates(branch)
 	cmd := translate()
 	if !v.joins {
@@ -142,6 +151,7 @@ func (v *valueBuilder) leave(x *ast.ReturnStmt, values []ir.Value, seq *steps) i
 			}
 		}
 	}
+	cmds = append(cmds, v.publishResult(values)...)
 	result := ir.Value{Type: v.program.Signature.Results(), Node: ir.Record{Fields: values}}
 	if len(values) == 1 {
 		result = values[0]

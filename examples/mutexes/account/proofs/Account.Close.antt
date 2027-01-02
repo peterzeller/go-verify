@@ -1,0 +1,37 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Goroutine use Conditions
+from goverify.GV.LockSteps use holds_last, unlocked_last
+from goverify.GV.Proof use nothing, nothing_lent
+use goverify.Generated.examples_mutexes_account_Account_2eClose as G
+from std.Path use refl
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. (tt, λ _. (tt, λ _. tt))),
+    λ requires. record {
+      meets = deps.0;
+      lent = nothing_lent;
+      requires = λ lent can. (requires.1.1.0, (requires.1.0, (requires.1.1.0, requires.1.1.1)));
+      then = λ r now _ _ done. (grind only (routine, requires, done.full),
+          (grind only (routine, requires),
+          record {
+            owned = grind only (routine, requires, done.full);
+            then = (done.ensures.0,
+                record {
+                  guards = deps.1;
+                  rank = _;
+                  shared = G.mutex_Account'mu_stays done.frame.locks requires.1.0;
+                  held = holds_last done.held;
+                  full = grind only (routine, done.full);
+                  keeps = λ v agrees. record {
+                    region = λ _. refl;
+                    inv = (grind only (routine, requires, agrees.full),
+                        grind only (routine, requires, agrees.heap));
+                  };
+                  then = λ now2 later. record {
+                    owned = λ _ _. nothing;
+                    ensures = λ back can. grind only (routine, done.ensures);
+                    pays = unlocked_last later.held done.held (grind only (routine, requires));
+                  };
+                });
+          }));
+    })

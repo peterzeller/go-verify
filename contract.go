@@ -32,6 +32,8 @@ type logic struct {
 	scope   *interfaceScope       // in a part of an interface contract
 	// fieldsOf is the path of another package whose lowercase fields can be read.
 	fieldsOf string
+	// shared are the mutexes that the contract says are shared.
+	shared []ir.Mutex
 }
 
 // terms holds the placeholders and definitions of one contract.
@@ -783,7 +785,8 @@ func (l *logic) check(e ast.Expr, pos token.Position, want types.Type, info *typ
 	if err := checkExpression(pkg, e, info, want); err != nil {
 		fail(invalid, pos, "contract expression: %s", placeholderID.ReplaceAllString(err.Error(), ""))
 	}
-	return expressionBuilder{info: info, src: l.src, position: func(ast.Node) token.Position { return pos }}
+	return expressionBuilder{info: info, src: l.src, position: func(ast.Node) token.Position { return pos },
+		frozen: func(v ir.Value) ir.Value { return frozen(v, l.shared, true, sameNode) }}
 }
 
 // Type-check a synthetic declaration to use the same machine sizes as
@@ -1060,6 +1063,10 @@ func (l *logic) call(x *expr) ast.Expr {
 		return l.hold(l.entryValue(arg("old")), "old(...)")
 	case "read", "write":
 		return l.hold(l.permission(x.text == "write", arg(x.text)), x.text+"(...)")
+	case "shared":
+		return l.hold(l.sharedMutex(arg("shared")), "shared(...)")
+	case "held":
+		return l.hold(l.heldMutex(arg("held")), "held(...)")
 	case "sametype":
 		return l.hold(l.sameType(x), "sametype(...)")
 	case "integer":
@@ -1112,6 +1119,16 @@ func (l *logic) permission(write bool, x *expr) ir.Value {
 				fail(invalid, x.pos, "expected the address of a slice element")
 			}
 			p.Element = l.bound(at.arg(1))
+		case nameExpr:
+			// In type T struct { mu protects write(&f) }, f is a field of the object.
+			if field, ok := l.names[at.text].Node.(ir.Select); ok && l.names[at.text].Type != nil {
+				if object, ok := field.X.Node.(ir.Deref); ok {
+					p.X, p.Field = object.Root, &field.Field
+					break
+				}
+			}
+			l.value(at, nil)
+			fail(unsupported, x.pos, "expected the address of a field or slice element")
 		default:
 			l.value(at, nil) // may say why the variable can't be named
 			fail(unsupported, x.pos, "expected the address of a field or slice element")

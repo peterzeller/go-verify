@@ -200,6 +200,27 @@ keys_put a k x v d = rw (same_sym a x k, has_keys a x (without a k d)) (go (a.sa
     go true h = refl
     go false h = present_without a k x d h
 
+-- A key that is present has a place among the keys, and the other way round.
+pub key_place : {κ α : Type 0} (a : Eq κ) (z x : κ) (d : List (Pair κ α))
+    → present a x d ≡ true
+    → Within z x (keys d)
+unfolding present
+key_place a z x [] h = absurd cc
+key_place a z x (e ∷ d) h = go (a.same e.0 x) refl h (key_place a z x d)
+  where
+    go : (b : Bool)
+        → a.same e.0 x ≡ b
+        → b || present a x d ≡ true
+        → (present a x d ≡ true → Within z x (keys d))
+        → Within z x (e.0 ∷ keys d)
+    go true same h rest = (0, omega, a.sound e.0 x same)
+    go false _ h rest = let (i, inside, same) = rest h in (suc i, omega inside, same)
+
+pub key_there : {κ α : Type 0} (a : Eq κ) (z : κ) (d : List (Pair κ α)) (i : ℕ)
+    → i < count (keys d)
+    → present a (nth z (keys d) i) d ≡ true
+key_there a z d i h = sym (has_keys a (nth z (keys d) i) d) ∙ has_nth a z (keys d) i h
+
 -- ── Changing one element
 
 pub put_tabulate : {A : Type 0} (n i : ℕ) (f g : ℕ → A) (x : A)
@@ -331,6 +352,7 @@ has_shared a x s t h = (left (has (by a) x s) refl, right (has (by a) x t) refl)
     left true e = refl
     left false e =
         absurd (omega (times_shared a x s t, times_none (by a) x s e, times_some (by a) x _ h))
+
     right : (b : Bool) → has (by a) x t ≡ b → b ≡ true
     right true e = refl
     right false e =

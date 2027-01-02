@@ -1,0 +1,33 @@
+package account
+
+type Account struct {
+    mu protects write(&balance) && balance >= 0
+    mu ordered by id
+}
+
+func New(id int) *Account {
+    ensures shared(&result.mu) && result.id == id
+}
+
+func (a *Account) Withdraw(amount int) bool {
+    requires shared(&a.mu) && amount >= 0
+    waits a.mu
+}
+
+func Transfer(from, to *Account, amount int) bool {
+    requires shared(&from.mu) && shared(&to.mu)
+    requires from.id != to.id && amount >= 0
+    waits from.mu, to.mu
+}
+
+func (a *Account) lock() {
+    requires shared(&a.mu)
+    ensures held(&a.mu) && write(&a.balance) && a.balance >= 0
+    waits a.mu
+}
+
+func (a *Account) Close() int {
+    requires shared(&a.mu)
+    ensures result >= 0
+    waits a.mu
+}

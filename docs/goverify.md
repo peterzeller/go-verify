@@ -1126,7 +1126,7 @@ Functions that implement no contract can call function values freely.
 ### What is unsupported
 
 - Methods, generic functions and functions of other packages as values, and contracts for variadic function types
-- A function value stored in an interface such as `any`, and `go` with a function value
+- A function value stored in an interface such as `any`
 - `implement` in the contract of a method or in a [named specification](#named-specifications)
 - Passing a function to a library function such as `sort.Slice`, because the shipped library has no contracts for callbacks yet
 
@@ -1207,10 +1207,94 @@ Its name for `--func` is `package`, and its proof is in `proofs/package.antt`. W
 ### What isn't supported
 
 - Calls of [linked](projects.md#verification-workspaces) functions that use package variables
-- Package variables of [unsupported types](missing-features.md), for example with a `sync.Mutex`
+- Package variables of [unsupported types](missing-features.md). A `sync.Mutex` needs to say [what it protects](#say-what-a-mutex-protects).
 - Methods with an [interface contract](#interface-contracts) that use package variables. The function of a [function contract](#functions-that-change-variables) can own them.
 - `go-verify test` for functions that use package variables, and for initialization
 - The initialization of a package with a `//go:embed` or `//go:linkname` directive, because these can set variables outside of the Go code. The same goes for the linker flag `-X`, which go-verify can't see: it sets string variables, so don't rely on the package contract for them if your build uses it.
+
+## Goroutines and mutexes
+
+A verified function has no data race and can't end in a deadlock, whatever other goroutines do. Each function is checked on its own. For a mutex, the contract file says which memory it protects. The [examples](../examples/mutexes) have bank accounts, a counter and a cache.
+
+```text
+type Account struct {
+    mu protects write(&balance) && balance >= 0
+    mu ordered by id
+}
+
+func (a *Account) Withdraw(amount int) bool {
+    requires shared(&a.mu) && amount >= 0
+    waits a.mu
+}
+```
+
+`Lock` gives the function what `mu` protects: the permission for `balance`, and the fact that it isn't negative. `Unlock` takes the permission back and needs the fact again. Between two locks, the function knows nothing about `balance`, because other goroutines may have changed it.
+
+| Clause or formula | Meaning |
+| --- | --- |
+| `mu protects A` | `A` holds whenever nobody has locked `mu`. It can use the fields of the struct without a prefix. |
+| `mu ordered by E` | Who holds several mutexes has to lock the one with the smaller `E` first. `E` is an `int`. |
+| `shared(&a.mu)` | Other goroutines can use the mutex. This stays true for good, so `ensures` needn't repeat it. |
+| `held(&a.mu)` | In `requires`, the caller has locked the mutex and the function unlocks it. In `ensures`, the function returns while it holds it. |
+| `waits a.mu` | The function may wait for this mutex. It includes calls, but not the goroutines that it starts. |
+| `waits any` | It may wait for every mutex, so the caller holds none. |
+
+### Say what a mutex protects
+
+There are three forms, one for each place where a mutex can be.
+
+- **A field** is declared in `type T struct { … }`, as above.
+- **A package variable** is declared in the [package contract](#the-package-contract), as in `package { lock protects write(&n) ensures shared(&lock) }`.
+- **A parameter or local variable** needs a contract with a name, because nothing else tells what it protects:
+
+```text
+contract Guards(x *int) for sync.Mutex { protects write(x) && x != nil }
+
+func Increase(mu *sync.Mutex, x *int) {
+    requires mu is Guards(x)
+    waits mu
+}
+```
+
+### Share a mutex
+
+A new mutex belongs to the function that created it. It becomes shared at the first point where a contract asks for it, such as a call, a `go` statement or a `return`. At this point, the function gives away what the mutex protects, and the facts about it must hold. From then on it can use this memory only after `Lock`.
+
+```go
+func Twice() {
+	x := 0
+	var mu sync.Mutex
+	go Increase(&mu, &x)
+	go Increase(&mu, &x)
+}
+```
+
+Here, `mu` is shared before the first `go`. An `x++` after it would be a data race, and the check fails because `Twice` has no permission for `x` any more.
+
+### Start a goroutine
+
+`go f(x)` evaluates the arguments first. It needs the precondition of `f`, and hands over all permissions that `f` asks for. They don't come back, not even those of `borrows`, because nobody knows when the goroutine ends. For the same reason, what `f` ensures is lost. `f` can be a function, a method, a [function literal](#function-literals) or a [function value](#contracts-for-function-values).
+
+### Why nobody waits forever
+
+- **Every lock is unlocked.** A function has to unlock what it locked on each path, also in a [deferred call](#deferred-calls), unless it ensures `held(…)`.
+- **The order rules out circles.** A function can wait for a mutex only if each mutex that it holds comes earlier in the order. In particular, it can't lock a mutex twice. A mutex without `ordered by` comes last, so you can't hold two of them at once.
+- **Every goroutine ends.** Loops need a [measure](#loops) as always. What a mutex protects can change at any time, so a measure can't rely on it.
+
+[Transfer](../examples/mutexes/account/account.go) locks two accounts. It compares the ids to lock the smaller one first. A field that orders a mutex never changes once the mutex is shared, so everybody can read it without a lock.
+
+Without `waits`, a function waits for nothing that its caller could notice. A call needs the same right as `Lock`: while you hold a mutex, you can't call a function that waits for an earlier one.
+
+### What isn't supported with goroutines
+
+- `sync.WaitGroup`, `sync.RWMutex`, `sync.Cond`, `sync.Once`, `TryLock`, atomics, channel operations and `select`
+- Goroutines that run forever
+- A mutex behind a pointer in a package variable, a field or a slice, such as `var mu = &sync.Mutex{}`. Parameters and local variables can be pointers to a mutex.
+- A mutex in an embedded struct, and locks of another package. A package can't call a function of another one that locks a mutex or starts a goroutine.
+- A recursive function that locks or starts a goroutine
+- Functions that lock or start a goroutine behind an [interface contract](#interface-contracts) or a [contract for function values](#contracts-for-function-values)
+- `protects` with a claim about another mutex, such as `shared(&next.mu)`
+- `go-verify test` for functions whose contract speaks of a mutex. It also doesn't notice data races.
 
 ## Contracts across packages
 

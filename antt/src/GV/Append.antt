@@ -94,6 +94,8 @@ mod _ {A : Type 0} (m : Mem A) (s : Slice A) (x : A) (w : World) (valid : Valid 
       frame = record {
         next = omega;
         growth = refl;
+        locks = refl;
+        held = refl;
         own = λ _ _ _. refl;
         heap = λ l _ e. rw (outside l e) refl;
       };
@@ -133,6 +135,8 @@ mod _ {A : Type 0} (m : Mem A) (s : Slice A) (x : A) (w : World) (valid : Valid 
       frame = record {
         next = omega;
         growth = refl;
+        locks = refl;
+        held = refl;
         own = λ l h _. own_older w (copied m w s x z) l h;
         heap = λ l h _. rw (older l h) refl;
       };
@@ -145,6 +149,8 @@ mod _ {A : Type 0} (m : Mem A) (s : Slice A) (x : A) (w : World) (valid : Valid 
       frame = record {
         next = omega;
         growth = refl;
+        locks = refl;
+        held = refl;
         own = λ l h _. own_older w (copied m w s x z) l h;
         heap = λ l h _. rw (older l h) refl;
       };
@@ -375,6 +381,8 @@ mod _ {A : Type 0} (m : Mem A) (s : Slice A) (n : ℕ) (x : ℕ → A) (w : Worl
     frame = record {
       next = omega;
       growth = refl;
+      locks = refl;
+      held = refl;
       own = λ _ _ _. refl;
       heap = λ l _ e. rw (outside l e) refl;
     };
@@ -408,6 +416,8 @@ mod _ {A : Type 0} (m : Mem A) (s : Slice A) (n : ℕ) (x : ℕ → A) (w : Worl
       frame = record {
         next = omega;
         growth = refl;
+        locks = refl;
+        held = refl;
         own = λ l h _. own_older w (copied_all m w s n x z) l h;
         heap = λ l h _. rw (older_id l h) refl;
       };

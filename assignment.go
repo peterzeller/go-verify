@@ -157,6 +157,12 @@ func (v *valueBuilder) store(d destination, rhs ir.Value) ir.Cmd {
 			v.program.LocalNames[id] = obj.Name()
 		}
 		x := v.vars[obj]
+		if !v.boxed[obj] && !v.changed[obj] && len(d.path) == 0 {
+			switch rhs.Node.(type) {
+			case ir.Local, ir.Input, ir.Var:
+				v.origins[x] = rhs
+			}
+		}
 		if v.boxed[obj] {
 			return v.newCell(d.at, obj, rhs)
 		}

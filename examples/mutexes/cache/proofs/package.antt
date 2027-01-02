@@ -1,0 +1,73 @@
+from Prim.Native.Nat use ◌<◌
+from goverify.GV.Auto use routine
+from goverify.GV.Facts use full_pos
+from goverify.GV.Goroutine use Conditions
+from goverify.GV.LockSteps use held_still
+from goverify.GV.Proof use can_read, exists, reads_old, writes_old
+from goverify.GV.World use at, dict_at
+use goverify.Generated.examples_mutexes_cache_package as G
+use goverify.Lemmas.Squares as C
+from std.Path use refl, subst, sym
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt,
+      λ given. (tt,
+        λ given2.
+          ((grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, given, given2),
+              tt),
+            λ given3.
+              ((grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                    reads_old start, writes_old start, given, given2, given3),
+                  tt),
+                λ _. tt)))),
+    λ requires.
+      let p = args.cache'addr' in
+      let old : p.id < w.next =
+        exists start.valid (at p 0)
+          (full_pos (start.writes (at p 0) (grind only (routine, requires)))) in
+      (grind only (routine, start.writes, start.apart, writes_old start, requires),
+        record {
+          owned = grind only (routine, start.writes, start.apart, writes_old start, requires);
+          then = (requires.0,
+              record {
+                guards = deps.0;
+                full = grind only (routine, start.writes, start.apart, writes_old start, requires);
+                apart = grind only (routine, start.writes, start.apart, writes_old start, requires);
+                keeps = λ v agrees. record {
+                  region = grind routine;
+                  inv =
+                      ((grind only (routine, start.writes, start.apart, writes_old start, requires,
+                            agrees.full, agrees.heap),
+                          tt),
+                        ((grind only (routine, start.writes, start.apart, writes_old start,
+                            requires, agrees.full, agrees.heap),
+                          (grind only (routine, start.writes, start.apart, writes_old start,
+                            requires, agrees.full, agrees.heap),
+                          (grind only (routine, start.writes, start.apart, writes_old start,
+                            requires, agrees.full, agrees.heap),
+                          λ i i<n.
+                            (grind only (routine, start.writes, start.apart, writes_old start,
+                                requires, agrees.full, agrees.heap, i<n),
+                              C.seen_by {p = p}
+                                (subst C.Squared (sym (C.nothing_there w p old)) C.none_wrong)
+                                (agrees.heap (at p 0) (grind only (routine, requires)))
+                                (agrees.heap (dict_at (C.map (C.created w p) p))
+                                  (rw (C.is_created w p) (grind only routine)))
+                                i i<n)))),
+                        grind routine));
+                };
+                then = λ now later known. record {
+                  owned = λ _ _. record {
+                    apart = grind only (routine, start.writes, start.apart, writes_old start,
+                        requires, later.own, later.heap, later.next, exists later.valid);
+                    full = grind only (routine, start.writes, start.apart, writes_old start,
+                        requires, later.own, later.heap, later.next, exists later.valid);
+                    part = grind only (routine, start.writes, start.apart, writes_old start,
+                        requires, later.own, later.heap, later.next, exists later.valid);
+                  };
+                  ensures = λ back can. (requires.0, known);
+                  pays = held_still later.held λ _. refl;
+                };
+              });
+        }))

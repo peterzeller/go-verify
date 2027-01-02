@@ -104,6 +104,108 @@ settle_all o b = linarith (over L) (reify atoms) found tt
 pub settle_back : (o m b : ℚ) → m ≤ o → b ≤ o - m + b
 settle_back o m b h = linarith (over L & h) (reify atoms) found tt
 
+-- The caller keeps `o - m` while the callee has `m`, and others have `r`.
+pub split_all : (o m r : ℚ) → m + (r + (o - m)) ≡ o + r
+split_all o m r = linarith (over L) (reify atoms) found tt
+
+pub split_low : (o m r : ℚ) → 𝟘 ≤ r → m ≤ o → 𝟘 ≤ r + (o - m)
+split_low o m r h k = linarith (over L & h & k) (reify atoms) found tt
+
+-- The callee ends with `o'` and returns `b`.
+pub joined : (o m r b o' : ℚ) → b ≤ o' → o - m + b + r ≤ o' + (r + (o - m))
+joined o m r b o' h = linarith (over L & h) (reify atoms) found tt
+
+pub kept_some : (o m b : ℚ) → m < o → 𝟘 ≤ b → 𝟘 < o - m + b
+kept_some o m b h k e = h (linarith (over L & k & e) (reify atoms) found tt)
+
+pub left_some : (o m : ℚ) → m < o → 𝟘 < o - m
+left_some o m h e = h (linarith (over L & e) (reify atoms) found tt)
+
+pub sum_pos : (a b : ℚ) → 𝟘 < a → 𝟘 ≤ b → 𝟘 < a + b
+sum_pos a b h k e = h (linarith (over L & k & e) (reify atoms) found tt)
+
+pub sum_pos' : (a b : ℚ) → 𝟘 ≤ a → 𝟘 < b → 𝟘 < a + b
+sum_pos' a b h k e = k (linarith (over L & h & e) (reify atoms) found tt)
+
+pub sum_none : (a b : ℚ) → 𝟘 ≤ a → 𝟘 ≤ b → a + b ≡ 𝟘 → (a ≡ 𝟘) × (b ≡ 𝟘)
+sum_none a b h k e = (antisymm' (linarith (over L & k & e) (reify atoms) found tt) h,
+    antisymm' (linarith (over L & h & e) (reify atoms) found tt) k)
+  where
+    antisymm' : {x y : ℚ} → x ≤ y → y ≤ x → x ≡ y
+    antisymm' h k = Q.≤_antisymm _ _ h k
+
+pub sum_fst : (a b c : ℚ) → 𝟘 ≤ b → a + b ≤ c → a ≤ c
+sum_fst a b c h k = linarith (over L & h & k) (reify atoms) found tt
+
+pub sum_zero : (a b : ℚ) → b ≡ 𝟘 → a + b ≡ a
+sum_zero a b h = linarith (over L & h) (reify atoms) found tt
+
+pub sum_snd : (a b c : ℚ) → 𝟘 ≤ a → a + b ≤ c → b ≤ c
+sum_snd a b c h k = linarith (over L & h & k) (reify atoms) found tt
+
+pub sum_low : (a b : ℚ) → a ≤ 𝟘 → b ≤ 𝟘 → a + b ≤ 𝟘
+sum_low a b h k = linarith (over L & h & k) (reify atoms) found tt
+
+pub stable : (x y : ℚ) → ¬ (x < y) → y ≤ x
+stable x y h = Q.stable y x h
+
+-- Some of the shares are left if some of `o` is left.
+pub sum_left : (o r o' : ℚ) → 𝟘 ≤ o' → 𝟘 ≤ r → (𝟘 < o → 𝟘 < o') → 𝟘 < o + r → 𝟘 < o' + r
+sum_left o r o' ho hr f p e =
+    p (sum_low o r (stable 𝟘 o λ k. f k (sum_fst o' r 𝟘 hr e)) (sum_snd o' r 𝟘 ho e))
+
+pub left_low : (o m : ℚ) → m ≤ o → 𝟘 ≤ o - m
+left_low o m h = linarith (over L & h) (reify atoms) found tt
+
+pub left_less : (o m : ℚ) → 𝟘 ≤ m → o - m ≤ o
+left_less o m h = linarith (over L & h) (reify atoms) found tt
+
+pub left_same : (o m : ℚ) → m ≡ 𝟘 → o - m ≡ o
+left_same o m h = linarith (over L & h) (reify atoms) found tt
+
+pub split_none : (o m r : ℚ) → o ≡ 𝟘 → m ≡ 𝟘 → r ≡ 𝟘 → r + (o - m) ≡ 𝟘
+split_none o m r h k e = linarith (over L & h & k & e) (reify atoms) found tt
+
+pub sum_swap : (a b c : ℚ) → a + (b + c) ≡ b + (a + c)
+sum_swap a b c = linarith (over L) (reify atoms) found tt
+
+pub sum_assoc : (a b c : ℚ) → a + (b + c) ≡ a + b + c
+sum_assoc a b c = linarith (over L) (reify atoms) found tt
+
+pub sum_first : (a : ℚ) → 𝟘 + a ≡ a
+sum_first a = linarith (over L) (reify atoms) found tt
+
+pub sum_zeros : (a b : ℚ) → a ≡ 𝟘 → b ≡ 𝟘 → a + b ≡ 𝟘
+sum_zeros a b h k = linarith (over L & h & k) (reify atoms) found tt
+
+pub sum_low' : (a b : ℚ) → 𝟘 ≤ a → 𝟘 ≤ b → 𝟘 ≤ a + b
+sum_low' a b h k = linarith (over L & h & k) (reify atoms) found tt
+
+pub sum_rest : (a b c : ℚ) → a ≡ 𝟙 → 𝟘 ≤ b → 𝟘 ≤ c → a + b + c ≤ 𝟙 → (b ≡ 𝟘) × (c ≡ 𝟘)
+sum_rest a b c h k l e = (Q.≤_antisymm _ _ (linarith (over L & h & l & e) (reify atoms) found tt) k,
+    Q.≤_antisymm _ _ (linarith (over L & h & k & e) (reify atoms) found tt) l)
+
+pub zero_not : (a : ℚ) → a ≡ 𝟙 → a ≡ 𝟘 → ⊥
+zero_not a h k = Q.unit_fraction-pos 0 (linarith (over L & h & k) (reify atoms) found tt)
+
+pub part_one : (a b : ℚ) → a + b ≤ 𝟙 → 𝟘 < b → a < 𝟙
+part_one a b h k e = k (linarith (over L & h & e) (reify atoms) found tt)
+
+pub one_alone : (a b : ℚ) → a ≡ 𝟘 → b ≡ 𝟘 → 𝟙 + a + b ≤ 𝟙
+one_alone a b h k = linarith (over L & h & k) (reify atoms) found tt
+
+pub none_alone : (a b : ℚ) → a ≡ 𝟘 → b ≡ 𝟘 → 𝟘 + a + b ≤ 𝟘
+none_alone a b h k = linarith (over L & h & k) (reify atoms) found tt
+
+pub full_some : (a b : ℚ) → a ≡ 𝟙 → 𝟘 ≤ b → 𝟘 < a + b
+full_some a b h k e = Q.unit_fraction-pos 0 (linarith (over L & h & k & e) (reify atoms) found tt)
+
+pub sum_lent : (o m r n : ℚ) → o - m + r + (m + 𝟘 + 𝟘) + n ≡ o + r + n
+sum_lent o m r n = linarith (over L) (reify atoms) found tt
+
+pub sum_mono : (a b c : ℚ) → a ≤ b → a + c ≤ b + c
+sum_mono a b c h = linarith (over L & h) (reify atoms) found tt
+
 pub zero_one : 𝟘 < 𝟙
 zero_one = Q.unit_fraction-pos 0
 
@@ -152,6 +254,12 @@ half_pos o l h e m = h (half_none o l e m)
 half_less : (o l : ℚ) → 𝟘 ≤ o → l ≡ o / nat 2 → l ≤ o
 half_less o l h e = linarith (over L & h & e) (reify atoms) found tt
 
+half_all : (o l : ℚ) → l ≡ o / nat 2 → o ≤ l → o ≤ 𝟘
+half_all o l e m = linarith (over L & e & m) (reify atoms) found tt
+
+half_strict : (o l : ℚ) → 𝟘 < o → l ≡ o / nat 2 → l < o
+half_strict o l h e m = h (half_all o l e m)
+
 pub lend_pos : (o q : ℚ) → 𝟘 < q → 𝟘 < lend o q
 lend_pos o q h = go (lend_view o q)
   where
@@ -192,6 +300,14 @@ lend_zero o q h = go (lend_view o q)
     go (above a e) = e
     go (below a e) = e
 
+pub lend_strict : (o q : ℚ) → q < 𝟙 → 𝟘 < o → lend o q < o
+lend_strict o q h k = go (lend_view o q)
+  where
+    go : Lend o q → lend o q < o
+    go (half a b e) = half_strict o (lend o q) a e
+    go (above a e) = rw e (lt_le h a)
+    go (below a e) = absurd (k a)
+
 -- ── One location: `w` and `r` say whether it is asked for to write or to read
 
 abbrev pub share : Bool → Bool → ℚ → ℚ
@@ -220,6 +336,13 @@ pub share_lent : (w r : Bool) (o q : ℚ)
 share_lent true r o q h k f g = le_of_eq (sym (f refl))
 share_lent false true o q h k f g = lend_less o q k (g refl)
 share_lent false false o q h k f g = h
+
+-- A lender always keeps some of a part.
+pub share_strict :
+    (w r : Bool) (o q : ℚ) → q < 𝟙 → 𝟘 < o → o < 𝟙 → (w ≡ true → o ≡ 𝟙) → share w r (lend o q) < o
+share_strict true r o q h k m f = absurd (m (le_of_eq (sym (f refl))))
+share_strict false true o q h k m f = lend_strict o q h k
+share_strict false false o q h k m f = k
 
 pub share_held :
     (w r : Bool) (o q : ℚ) → 𝟘 ≤ o → (w ≡ true → o ≡ 𝟙) → (r ≡ true → q ≤ o) → share w r q ≤ o

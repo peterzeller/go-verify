@@ -7,7 +7,8 @@ from goverify.GV.Facts use
 from goverify.GV.Maps use
     entries_hold, entries_kept, entries_new, entries_nil, entries_updated, found_first, found_later,
     found_none, found_without, present_first, present_later
-from goverify.GV.Solve use auto, double, len_none, len_some, take_all, text_len_is, widen_is
+from goverify.GV.Solve use
+    at_seen, auto, double, len_none, len_some, take_all, text_len_is, widen_is
 from goverify.GV.World use
     Arr, add, at_index, capacity, drop, fill, found, item, len, lit, mul, present, replace, sub,
     text_len, to_int, without
@@ -15,7 +16,7 @@ use native.Int as Z
 
 -- Numbers, the heap and permissions
 pub ruleset routine =
-    (auto, in_object, in_region, same_refl, dec_enc, eqb_nat, len_none, len_some, widen_is)
+    (auto, in_object, in_region, same_refl, dec_enc, eqb_nat, len_none, len_some, widen_is, at_seen)
 
 -- What a map holds
 pub ruleset maps = (entries_updated, entries_new, entries_nil, entries_hold, entries_kept,

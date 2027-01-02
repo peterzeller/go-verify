@@ -43,15 +43,15 @@ pub record Evolves (w w' : World) : Type 0 where
   pub growth : w'.growth ≡ w.growth
   pub less : (l : Loc) → l.0 < w.next → w'.own l ≤ᵠ w.own l
   pub kept : (l : Loc) → l.0 < w.next → w.own l <ᵠ 𝟙 → w'.heap l ≡ w.heap l
+  pub locks : w'.locks ≡ w.locks
+  pub held : w'.held ≡ w.held
+  pub rest : w'.rest ≡ w.rest
 
 abbrev pub Lends : World → Shares → Type 0
 Lends w m = (l : Loc) → (𝟘 ≤ᵠ m l) × (m l ≤ᵠ w.own l)
 
 abbrev pub settle : Shares → Shares → Shares → Shares
 settle own lent back l = own l - lent l +ᵠ back l
-
-abbrev pub Calls : Type 1
-Calls = (A B : Type 0) → ℕ → World → A → Option (B × World)
 
 pub record Returns {A B : Type 0} (c : Contract A B) (q : Shares) (w : World) (a : A) (r : B)
     (w' : World) (back : Shares) : Type 0 where
@@ -60,15 +60,6 @@ pub record Returns {A B : Type 0} (c : Contract A B) (q : Shares) (w : World) (a
   pub lends : Lends w' back
   pub is : Is (returns c w a r w') q back
   pub post : Says (c.post w a r (hold w' back))
-
-pub record Meets {A B : Type 0} (o : Calls) (id : ℕ) (c : Contract A B) : Type 0 where
-  pub meets : (w : World) (q : Shares) (a : A)
-      → Part q
-      → Valid w
-      → Is (needs c w a) q w.own
-      → Says (c.pre w a)
-      → (r : B) × (w' : World) × (back : Shares) × (o A B id w a ≡ some (r, w'))
-        × (Returns c q w a r w' back)
 
 -- The contract for a call that must also make the measure smaller.
 abbrev pub below : {A B : Type 0} → Contract A B → (World → A → Expr ℤ) → ℤ → Contract A B
@@ -81,6 +72,31 @@ below c m bound = record {
         (E.need (m w a) λ n. E.also (E.that (Z.◌≤◌ Z.𝟘 n)) (E.that (Z.◌<◌ n bound)));
   post = c.post;
 }
+
+-- ── What goroutines share
+
+-- What a mutex protects: the memory, what holds of it while nobody has locked
+-- the mutex, and the memory that nobody can change once the mutex is shared.
+pub record Guard : Type 1 where
+  pub holds : World → Access
+  pub inv : World → Fact
+  pub constant : Loc → Bool
+
+-- The contract of a function that uses mutexes or starts goroutines. `debts` is
+-- which mutexes its goroutine has to unlock after a call, given those before.
+pub record Duty (A B : Type 0) : Type 1 where
+  pub base : Contract A B
+  pub debts : World → A → B → (Loc → Bool) → Loc → Bool
+
+-- A step that other goroutines can see. A mutex comes with the number of its
+-- invariant and the arguments for it.
+pub data Sync (σ : Type 0) : Type 1 where
+  lock : {P : Type 0} → ℕ → W.Mem P → (P → Guard) → (World → σ → Expr (Loc × P)) → Sync σ
+  unlock : {P : Type 0} → ℕ → W.Mem P → (P → Guard) → (World → σ → Expr (Loc × P)) → Sync σ
+  -- Other goroutines can use the mutex from now on. The number is its rank.
+  share : {P : Type 0} → ℕ → W.Mem P → (P → Guard) → (World → σ → Expr (Loc × P × ℕ)) → Sync σ
+  -- the `go` statement
+  spawn : {A B : Type 0} → ℕ → Duty A B → (World → σ → Expr A) → Sync σ
 
 pub data Cmd (σ R : Type 0) : Type 1 where
   reject : Cmd σ R
@@ -109,6 +125,9 @@ pub data Cmd (σ R : Type 0) : Type 1 where
   brk : Cmd σ R
   cont : Cmd σ R
   ret : (World → σ → Expr R) → Cmd σ R
+  sync : Sync σ → Cmd σ R
+  -- a call of a function that contains such steps
+  act : {A B : Type 0} → ℕ → Duty A B → (World → σ → Expr A) → (B → Cmd σ R) → Cmd σ R
 
 -- A loop over a map visits its keys in any order. Nothing is known about the
 -- order, and the new object makes the next loop choose again.
@@ -209,6 +228,32 @@ pub data End (R : Type 0) : Type 0 where
   continued : End R
   gave : R → End R
 
+-- ── What a function assumes about the rest of the program
+
+-- The body of a function with steps that other goroutines can see
+pub record Code (A B : Type 0) : Type 1 where
+  pub Vars : Type 0
+  pub vars : A → Vars
+  pub body : World → A → Cmd Vars B
+
+pub record Calls : Type 1 where
+  -- what a call of a sequential function returns
+  pub call : (A B : Type 0) → ℕ → World → A → Option (B × World)
+  -- the contract and the body of every other function
+  pub duty : (A B : Type 0) → ℕ → Option (Duty A B)
+  pub code : (A B : Type 0) → ℕ → Option (Code A B)
+  -- the invariants of the mutexes
+  pub guard : ℕ → Val → Guard
+
+pub record Meets {A B : Type 0} (o : Calls) (id : ℕ) (c : Contract A B) : Type 0 where
+  pub meets : (w : World) (q : Shares) (a : A)
+      → Part q
+      → Valid w
+      → Is (needs c w a) q w.own
+      → Says (c.pre w a)
+      → (r : B) × (w' : World) × (back : Shares) × (o.call A B id w a ≡ some (r, w'))
+        × (Returns c q w a r w' back)
+
 pub data Runs (o : Calls) {σ R : Type 0} : Cmd σ R → World → σ → End R → World → σ → Type 1 where
   run_skip : {w : World} {s : σ} → Runs o skip w s next w s
   run_assign : {w : World} {s : σ} {e : World → σ → Expr σ}
@@ -252,7 +297,7 @@ pub data Runs (o : Calls) {σ R : Type 0} : Cmd σ R → World → σ → End R 
       {w w' w'' : World} {s s'' : σ} {r : End R} {x : B} (lent back : Shares)
       → safe (a w s)
       → Lends w lent
-      → o A B id (hold w lent) (eval (a w s)) ≡ some (x, w')
+      → o.call A B id (hold w lent) (eval (a w s)) ≡ some (x, w')
       → Lends w' back
       → Runs o (k x) (hold w' (settle w.own lent back)) s r w'' s''
       → Runs o (call id c a k) w s r w'' s''

@@ -63,6 +63,7 @@ func (v *valueBuilder) function(fn *function) ir.Cmd {
 	for i, c := range v.captured() {
 		param := guard.Var(sig.Params(), i)
 		v.vars[c.obj] = v.declare(guard.Var(params, i).Name(), param.Type(), ir.Value{Type: param.Type(), Node: ir.Input(i)})
+		v.origins[v.vars[c.obj]] = ir.Value{Type: param.Type(), Node: ir.Input(i)}
 	}
 	for i := len(v.captured()); i < params.Len(); i++ {
 		obj := params.At(i)
@@ -76,6 +77,9 @@ func (v *valueBuilder) function(fn *function) ir.Cmd {
 			continue
 		}
 		v.vars[obj] = v.declare(obj.Name(), input.Type, input)
+		if !v.changed[obj] {
+			v.origins[v.vars[obj]] = input
+		}
 	}
 	for obj := range sig.Results().Variables() {
 		if obj.Name() == "" || obj.Name() == "_" {
@@ -92,6 +96,7 @@ func (v *valueBuilder) function(fn *function) ir.Cmd {
 	if sig.Results().Len() == 0 {
 		if n := len(list); n == 0 || !v.terminates(list[n-1]) {
 			cmds = append(cmds, v.runDeferred()...)
+			cmds = append(cmds, v.publishResult(nil)...)
 		}
 		cmds = append(cmds, ir.Return{Result: ir.Value{Type: sig.Results(), Node: ir.Record{}}})
 	} else if n := len(list); n == 0 || !isReturn(list[n-1]) {
@@ -122,6 +127,7 @@ func (v *valueBuilder) statements(list []ast.Stmt) []ir.Cmd {
 		if _, empty := st.(*ast.EmptyStmt); empty {
 			continue
 		}
+		cmds = append(cmds, v.publish(st)...)
 		cmds = append(cmds, v.asserts("before", st, st.Pos())...)
 		cmds = append(cmds, v.command(st))
 		after, rest := v.asserts("after", st, st.End()), list[i+1:]
@@ -171,6 +177,8 @@ func (v *valueBuilder) command(st ast.Stmt) ir.Cmd {
 		return v.returnValues(x)
 	case *ast.DeferStmt:
 		return v.deferCall(x)
+	case *ast.GoStmt:
+		return v.startGoroutine(x)
 	case *ast.BlockStmt:
 		return v.block(x)
 	case *ast.IfStmt:

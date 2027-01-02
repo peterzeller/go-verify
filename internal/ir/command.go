@@ -215,6 +215,10 @@ func Parts(c Cmd) ([]Value, []Cmd) {
 		return []Value{x.Map}, []Cmd{x.Next}
 	case Bytes:
 		return []Value{x.Text}, []Cmd{x.Next}
+	case Locking:
+		return x.Mutex.values(), nil
+	case Start:
+		return []Value{x.Args}, nil
 	case Skip, Reject, Break, Continue:
 		return nil, nil
 	}

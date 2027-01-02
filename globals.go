@@ -62,6 +62,7 @@ func (s *source) references(f *function) *references {
 				}
 			}
 		}
+		out.vars = s.withGuarded(out.vars)
 	}
 	return f.references
 }
@@ -163,6 +164,7 @@ func (s *source) usesOf(f *function) *uses {
 			}
 		}
 	}
+	out.vars = s.withGuarded(out.vars)
 	return out
 }
 
@@ -552,6 +554,7 @@ func (s *source) statedBy(f *function, d *declaration) []*types.Var {
 	if f == s.program {
 		return nil
 	}
+	mutex := false // in waits, where the & is optional
 	var visit func(x *expr)
 	visit = func(x *expr) {
 		if x == nil {
@@ -561,7 +564,7 @@ func (s *source) statedBy(f *function, d *declaration) []*types.Var {
 		if x.form == unaryExpr && x.tok == token.AND {
 			name = x.arg(0)
 		}
-		if f == s.start || name != x {
+		if f == s.start || name != x || mutex {
 			if v := s.variableNamed(f, d, name); v != nil {
 				out = append(out, v)
 			}
@@ -572,11 +575,12 @@ func (s *source) statedBy(f *function, d *declaration) []*types.Var {
 		visit(x.callee)
 	}
 	for _, list := range d.clauses() {
+		mutex = list.keyword == "waits"
 		for _, x := range list.exprs {
 			visit(x)
 		}
 	}
-	return out
+	return s.withGuarded(out)
 }
 
 // variableNamed finds the package variable that x or p.x means in a contract of
@@ -624,6 +628,9 @@ func (s *source) startCondition(b *binding, stated ir.Value) ir.Value {
 		value := ir.Value{Type: c.obj.Type(), Node: ir.Deref{Root: ptr}}
 		out = append(out, ir.Value{Type: ir.Assertion(), Node: ir.Permission{Write: true, X: ptr}},
 			boolNode(ir.ApplyBuiltin{Op: ir.SameValue, Args: []ir.Value{value, zero(c.obj.Type())}}))
+	}
+	if s.concurrent(b.fn) {
+		out = append(out, boolNode(ir.MayWaitAny{})) // the program starts without a locked mutex
 	}
 	return conjoinAll(out, stated)
 }

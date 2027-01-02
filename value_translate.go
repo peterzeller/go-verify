@@ -29,6 +29,12 @@ type valueBuilder struct {
 	joins    bool       // in a branch that the statements after its if can follow
 	jumps    map[*ast.BranchStmt]jump
 	frames   []*frame // the loops and switches around the current statement
+
+	// See mutexes.go.
+	shared  []ir.Mutex          // the mutexes that others can use
+	created map[ir.Local]bool   // the objects that this function creates once
+	origins map[ir.Var]ir.Value // what a variable holds that never changes
+	changed map[types.Object]bool
 }
 
 // Both contracts and executable code contain Go expressions. Only an
@@ -39,6 +45,7 @@ type expressionBuilder struct {
 	info     *types.Info
 	position func(ast.Node) token.Position
 	src      *source
+	frozen   func(ir.Value) ir.Value // see the function frozen
 }
 
 func boolLiteral(b bool) ir.Value {
@@ -290,7 +297,7 @@ func (v *expressionBuilder) expression(e ast.Expr, seq *steps) ir.Value {
 			}
 		}
 		path := v.fieldPath(x)
-		node = fields(sub(guard.Ptr(x).X), path).Node
+		node = v.frozen(fields(sub(guard.Ptr(x).X), path)).Node
 	case *ast.FuncLit:
 		if body == nil {
 			v.reject(x, "Go function literal in a contract")

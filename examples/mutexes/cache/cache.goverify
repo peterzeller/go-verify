@@ -1,0 +1,18 @@
+package cache
+
+def squares(m map[int]int) bool { return m != nil && forall n in m { m[n] == n * n } }
+
+package {
+    cacheLock protects write(&cache) && write(cache) && squares(cache)
+    ensures shared(&cacheLock)
+}
+
+func Square(n int) int {
+    requires shared(&cacheLock)
+    ensures result == n * n
+    waits cacheLock
+}
+
+func Warm(a, b int) {
+    requires shared(&cacheLock)
+}

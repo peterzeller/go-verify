@@ -98,6 +98,7 @@ func (v *valueBuilder) allocate(at ast.Node, value ir.Value, seq *steps) ir.Valu
 		v.reject(at, "allocation of a zero-size variable")
 	}
 	id := v.fresh()
+	v.created[id] = v.loops == 0
 	seq.add(func(rest ir.Cmd) ir.Cmd { return ir.New{ID: id, Value: value, Next: rest} })
 	return ir.Value{Type: typ, Node: id}
 }
@@ -107,6 +108,7 @@ func (v *valueBuilder) allocate(at ast.Node, value ir.Value, seq *steps) ir.Valu
 func (v *valueBuilder) newCell(at ast.Node, obj types.Object, init ir.Value) ir.Cmd {
 	var seq steps
 	ptr := v.allocate(at, ir.Value{Type: obj.Type(), Node: init.Node}, &seq)
+	v.origins[v.vars[obj]] = ptr
 	return seq.then(ir.Assign{Var: v.vars[obj], Value: ptr})
 }
 

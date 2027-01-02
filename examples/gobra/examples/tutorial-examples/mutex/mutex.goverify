@@ -5,16 +5,15 @@ package tutorial
 import "sync"
 
 // gobra-note[predicate]: pred mutexInvariant(x *int) { acc(x) }
+// gobra-diff[contract]: the invariant also says `x != nil`.
+contract mutexInvariant(x *int) for sync.Mutex { protects write(x) && x != nil }
 
-// TODO needs an `extern func` contract for sync.Lock.
+// gobra-diff[contract]: Gobra also ensures what it requires about the mutex. Here, that stays true for good.
+// gobra-diff[added]: `waits pmutex`, since Gobra doesn't check for deadlocks.
 func safeInc(pmutex *sync.Mutex, x *int) {
-    // TODO gobra[permission]: requires acc(pmutex.LockP(), _)
-    // TODO gobra[predicate value]: requires pmutex.LockInv() == mutexInvariant{x}
-    // TODO gobra[permission]: ensures acc(pmutex.LockP(), _)
-    // TODO gobra[predicate value]: ensures pmutex.LockInv() == mutexInvariant{x}
+    requires pmutex is mutexInvariant(x)
+    waits pmutex
 }
 
-// TODO go-verify does not support `go` yet.
-func client() {
-    // TODO gobra[permission]: (&mutex).SetInv(mutexInvariant{&x})
-}
+// gobra-diff[contract]: Gobra calls `(&mutex).SetInv(mutexInvariant{&x})`. go-verify finds the invariant in the contract of safeInc.
+func client() {}

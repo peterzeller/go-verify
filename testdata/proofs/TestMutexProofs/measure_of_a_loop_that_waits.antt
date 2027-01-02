@@ -1,0 +1,54 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Goroutine use Conditions
+from goverify.GV.LockSteps use
+    below_by, holds_last, locked_more, more, not_in, under_still, unlocked_last
+from goverify.GV.Proof use nothing
+from goverify.GV.Solve use text_len_is, words
+from goverify.GV.Steps use computed, continues, loops
+use goverify.Generated.F as G
+from std.Path use refl
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. (tt, λ _. (tt, λ _. tt))),
+    λ requires.
+      loops nothing (omega (words, text_len_is))
+        (record { held = λ _. refl; locks = λ _ _ known. known }, (grind only routine,
+          grind only routine))
+        (λ now u here test. (requires.1.1.0,
+          record {
+            guards = deps.0;
+            rank = _;
+            shared = G.mutex_A'mu_stays here.invariant.0.locks requires.1.0;
+            order =
+                below_by here.invariant.0.held
+                  (G.mutex_A'mu_stays here.invariant.0.locks requires.1.0)
+                  (under_still requires.1.0 here.invariant.0.locks requires.1.1.1.settled
+                    requires.1.1.1.under);
+            then = λ now2 locked. (requires.1.1.0,
+                record {
+                  guards = deps.0;
+                  rank = _;
+                  shared =
+                      G.mutex_A'mu_stays (more here.invariant.0.locks locked.locks) requires.1.0;
+                  held = holds_last (locked_more locked.held here.invariant.0.held);
+                  full = locked.full;
+                  keeps = λ v agrees. record { region = λ _. refl; inv = tt };
+                  then = λ now3 later.
+                      continues nothing (omega (words, text_len_is)) (omega (words, text_len_is))
+                        (record {
+                          held =
+                              unlocked_last later.held
+                                (locked_more locked.held here.invariant.0.held)
+                                (not_in (here.invariant.0.locks _ _ requires.1.0) (
+                                  under_still requires.1.0 here.invariant.0.locks
+                                    requires.1.1.1.settled requires.1.1.1.under));
+                          locks = more here.invariant.0.locks (more locked.locks later.locks);
+                        },
+                          (omega (words, text_len_is), omega (words, text_len_is)));
+                });
+          }))
+        λ now u here test. record {
+          owned = λ _ _. nothing;
+          ensures = λ _ _. tt;
+          pays = here.invariant.0.held;
+        })

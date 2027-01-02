@@ -1,0 +1,31 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Goroutine use Conditions
+from goverify.GV.LockSteps use held_still
+from goverify.GV.Proof use nothing, nothing_lent
+from goverify.GV.Steps use reads
+use goverify.Generated.F as G
+from std.Path use refl
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      meets = deps.0;
+      lent = nothing_lent;
+      requires = λ lent first can before. record {
+        reads = λ _. refl;
+        writes = λ _. refl;
+        apart = (tt, tt, λ _. refl);
+        pre = grind only routine;
+      };
+      pays = λ _ _ _. refl;
+      then = λ now started. record {
+        meets = deps.1;
+        lent = nothing_lent;
+        requires = λ lent can. grind only (routine, start.writes);
+        then = λ r later _ _ returned. record {
+          owned = λ _ _. nothing;
+          ensures = λ back can. grind only (routine, returned.ensures);
+          pays = held_still returned.frame.held (held_still started.held λ _. refl);
+        };
+      };
+    })

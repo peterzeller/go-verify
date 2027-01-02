@@ -1,7 +1,8 @@
 # Concurrency through protocols
 
-**Proposal for review.** This is an alternative to [#72 at ff08478](https://github.com/peterzeller/go-verify/blob/ff08478/specs/concurrency.md).
-The [implemented language](../docs/goverify.md) and [verification policy](README.md#confirmed-requirements) stay unchanged. The examples below sketch future contracts. The [Go tests](testdata/protocols/protocols_test.go) run today. See the [soundness argument](concurrency-soundness.md) for the guarantees, assumptions and proof obligations.
+**Status.** The first step is implemented: [`go` statements and `sync.Mutex`](../docs/goverify.md#goroutines-and-mutexes), with a [proof](../docs/implementation.md#goroutines) that verified goroutines have no data race, no deadlock and finitely many steps. Differences to the sketches below are that a function needs `waits` for each mutex it may wait for, and that only fields named in `ordered by` can be read without a lock. `WaitGroup`, `RWMutex`, channels, `select` and goroutines that run forever are still proposals. This design replaced [#72](https://github.com/peterzeller/go-verify/blob/ff08478/specs/concurrency.md).
+
+The [Go tests](testdata/protocols/protocols_test.go) run today. See the [soundness argument](concurrency-soundness.md) for the guarantees, assumptions and proof obligations.
 
 A concurrent call raises two separate questions.
 

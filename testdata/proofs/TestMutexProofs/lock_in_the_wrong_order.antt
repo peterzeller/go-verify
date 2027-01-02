@@ -1,0 +1,64 @@
+from goverify.GV.Auto use arrays, machine, routine
+from goverify.GV.Goroutine use Conditions
+from goverify.GV.LockSteps use
+    below_by, holds_last, locked_more, more, not_in, under_more, under_still, unlocked_last
+from goverify.GV.Proof use nothing
+from goverify.GV.World use len, text_len, to_int
+from goverify.GV.Wrap use wrap
+use goverify.Generated.F as G
+from std.Path use refl
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt,
+      λ _. (tt, λ _. (tt, λ _. (tt, λ _. (tt, λ _. (tt, λ _. (tt, λ _. (tt, λ _. tt)))))))),
+    λ requires. (requires.1.1.1.1.1.0,
+      record {
+        guards = deps.0;
+        rank = _;
+        shared = requires.1.0;
+        order = below_by (λ _. refl) requires.1.0 requires.1.1.1.1.1.1.0.under;
+        then = λ now locked. (requires.1.1.1.1.1.1.1.0,
+            record {
+              guards = deps.0;
+              rank = _;
+              shared = G.mutex_A'mu_stays locked.locks requires.1.1.1.0;
+              order = below_by locked.held (G.mutex_A'mu_stays locked.locks requires.1.1.1.0) (
+                  under_more (locked.locks _ _ requires.1.1.1.0) (locked.locks _ _ requires.1.0)
+                    (omega wrap)
+                    (under_still requires.1.1.1.0 locked.locks requires.1.1.1.1.1.1.1.1.settled
+                      requires.1.1.1.1.1.1.1.1.under));
+              then = λ now2 locked2. (requires.1.1.1.1.1.1.1.0,
+                  record {
+                    guards = deps.0;
+                    rank = _;
+                    shared = G.mutex_A'mu_stays (more locked.locks locked2.locks) requires.1.1.1.0;
+                    held = holds_last (locked_more locked2.held locked.held);
+                    full = locked2.full;
+                    keeps = λ v agrees. record { region = λ _. refl; inv = tt };
+                    then = λ now3 later. (requires.1.1.1.1.1.0,
+                        record {
+                          guards = deps.0;
+                          rank = _;
+                          shared =
+                              G.mutex_A'mu_stays
+                                (more locked.locks (more locked2.locks later.locks)) requires.1.0;
+                          held = holds_last (
+                              unlocked_last later.held (locked_more locked2.held locked.held)
+                                (grind only (routine, requires)));
+                          full =
+                              unfold machine len text_len to_int arrays in
+                              grind_qf only (locked.full, locked2.own, locked2.before, later.own);
+                          keeps = λ v2 agrees2. record { region = λ _. refl; inv = tt };
+                          then = λ now4 later2. record {
+                            owned = λ _ _. nothing;
+                            ensures = λ _ _. tt;
+                            pays =
+                                unlocked_last later2.held
+                                  (unlocked_last later.held (locked_more locked2.held locked.held)
+                                    (grind only (routine, requires)))
+                                  (not_in requires.1.0 requires.1.1.1.1.1.1.0.under);
+                          };
+                        });
+                  });
+            });
+      }))

@@ -4,12 +4,14 @@ from goverify.GV.Access use Access, Held, Lent, Permits, any, both, lost
 use goverify.GV.Cmd as C
 from goverify.GV.Cmd use Calls, Cmd, End, Meets, moved, needs, returns
 from goverify.GV.Expr use Expr, Fact, Says, checked, eval, safe
-from goverify.GV.World use Full, Loc, Shares, Valid, World, alloc, hold, seen, write, write_all
+from goverify.GV.World use
+    Full, Loc, Lock, Mem, Shares, Valid, World, alloc, hold, same, seen, write, write_all
 use native.Int as Z
 from native.Int use ℤ
-from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌, ◌≤◌ as ◌≤ᵠ◌
-from std.Bool use Bool, false, true, ◌||◌
+from native.Rat use 𝟘, ◌+◌ as ◌+ᵠ◌, ◌-◌, ◌<◌ as ◌<ᵠ◌, ◌≤◌ as ◌≤ᵠ◌
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.Logic use Empty, ◌⊎◌
+from std.Option use Option, some
 from std.Path use ◌≡◌
 
 -- Stored values of existing objects change only in `region`, and their
@@ -19,6 +21,25 @@ pub record Frame (region moved : Loc → Bool) (w w' : World) : Type 0 where
   pub growth : w'.growth ≡ w.growth
   pub own : (l : Loc) → l.0 < w.next → moved l ≡ false → w'.own l ≡ w.own l
   pub heap : (l : Loc) → l.0 < w.next → region l ≡ false → w'.heap l ≡ w.heap l
+  pub locks : w'.locks ≡ w.locks
+  pub held : w'.held ≡ w.held
+
+-- What was shared stays shared, with the same invariant.
+abbrev pub Grows : (Loc → Option Lock) → (Loc → Option Lock) → Type 0
+Grows known now = (l : Loc) (i : Lock) → known l ≡ some i → now l ≡ some i
+
+-- The same when other goroutines run in between: only memory of which the
+-- function has a share stays as it was.
+pub record Near (region moved : Loc → Bool) (w w' : World) : Type 0 where
+  pub next : w.next ≤ w'.next
+  pub growth : w'.growth ≡ w.growth
+  pub own : (l : Loc) → 𝟘 <ᵠ w.own l → moved l ≡ false → w'.own l ≡ w.own l
+  pub heap : (l : Loc) → 𝟘 <ᵠ w.own l → region l ≡ false → w'.heap l ≡ w.heap l
+  pub locks : Grows w.locks w'.locks
+
+abbrev pub Change : Bool → (Loc → Bool) → (Loc → Bool) → World → World → Type 0
+Change false = Frame
+Change true = Near
 
 -- The function being checked: its amount for reads, its entry world, what it
 -- borrows in each world and what it took for good.
@@ -27,6 +48,8 @@ pub record Scope : Type 1 where
   pub start : World
   pub keeps : World → Access
   pub takes : Access
+  -- whether it can share mutexes and start goroutines
+  pub busy : Bool
 
 abbrev pub wants : Scope → Access
 wants x = both (x.keeps (seen x.start)) x.takes
@@ -39,7 +62,7 @@ Holds x w a = Held (both (x.keeps (seen w)) a) x.part w
 
 -- The function has its borrows and `a`. The premises come for free.
 abbrev pub Has : Scope → (Loc → Bool) → World → Access → Type 0
-Has x d w a = Frame (wants x).writes d x.start w → Valid w → Holds x w a
+Has x d w a = Change x.busy (wants x).writes d x.start w → Valid w → Holds x w a
 
 -- What a caller has after a call returns `gives` to it.
 pub record Gains (q : Shares) (needs gives : Access) (w w' : World) : Type 0 where
@@ -77,7 +100,7 @@ pub record Iteration {σ : Type 0} (x : Scope) (inv : World → σ → Fact) (ho
   pub invariant : Says (inv w s)
   pub bounded : checked (measure w s) (Z.◌≤◌ Z.𝟘 (eval (measure w s)))
   pub owned : Holds x w (holds w s)
-  pub frame : Frame (wants x).writes (shifted x w) x.start w
+  pub frame : Change x.busy (wants x).writes (shifted x w) x.start w
   pub valid : Valid w
 
 -- The post statement of a loop ends normally, with `next`.
@@ -132,6 +155,188 @@ pub record Call {A B : Type 0} (o : Calls) (q : Shares) (id : ℕ) (c : C.Contra
   pub requires : (lent : Shares) → Permits (needs c w a) lent → Says (c.pre (hold w lent) a)
   pub then :
       (r : B) (now : World) (lent back : Shares) → Return c q w a r now lent back → rest r now
+
+-- ── Steps that other goroutines can see
+
+-- Every mutex that the goroutine has to unlock comes after the rank `r`. So it
+-- can wait for a mutex of rank `r`, whose holder never waits for it in turn.
+abbrev pub Below : World → ℕ → Type 0
+Below w r = (l : Loc) (i : Lock) → w.held l ≡ true → w.locks l ≡ some i → r < i.rank
+
+abbrev pub protected : C.Guard → World → Loc → Bool
+protected g w = (g.holds (seen w)).writes
+
+-- `l` is a mutex with the invariant number `k` for `p`.
+abbrev pub Shared : {P : Type 0} → World → Loc → ℕ → Mem P → P → ℕ → Type 0
+Shared w l k m p rank = w.locks l ≡ some (record { kind = k; param = m.enc p; rank = rank })
+
+abbrev pub Guards : {P : Type 0} → Calls → ℕ → Mem P → (P → C.Guard) → Type 1
+Guards {P} o k m g = (p : P) → o.guard k (m.enc p) ≡ g p
+
+-- What a goroutine has after it locked the mutex `l` in the world `w`: the
+-- protected memory, with any values for which the invariant holds.
+pub record Granted (g : C.Guard) (l : Loc) (w now : World) : Type 0 where
+  pub next : w.next ≤ now.next
+  pub growth : now.growth ≡ w.growth
+  pub locks : Grows w.locks now.locks
+  pub held : (m : Loc) → now.held m ≡ same m l || w.held m
+  pub full : (x : Loc) → protected g now x ≡ true → Full now x
+  pub before : (x : Loc) → protected g now x ≡ true → w.own x ≡ 𝟘
+  pub own : (x : Loc) → protected g now x ≡ false → now.own x ≡ w.own x
+  pub heap : (x : Loc) → 𝟘 <ᵠ w.own x → now.heap x ≡ w.heap x
+  pub inv : Says (g.inv now)
+  pub valid : Valid now
+
+-- What other goroutines can do between two steps: allocate objects, share mutexes
+-- and change memory of which this goroutine has no share.
+pub record Later (w now : World) : Type 0 where
+  pub next : w.next ≤ now.next
+  pub growth : now.growth ≡ w.growth
+  pub locks : Grows w.locks now.locks
+  pub held : now.held ≡ w.held
+  pub own : now.own ≡ w.own
+  pub heap : (x : Loc) → 𝟘 <ᵠ w.own x → now.heap x ≡ w.heap x
+  pub valid : Valid now
+
+-- The world after the goroutine gave up the memory `r`
+abbrev pub without : World → (Loc → Bool) → World
+without w r = hold w λ x. cond (r x) 𝟘 (w.own x)
+
+abbrev pub freed : World → Loc → World
+freed w l = record w { held = λ m. not (same m l) && w.held m }
+
+-- `v` has the same protected memory as `w`.
+pub record Agrees (r : Loc → Bool) (w v : World) : Type 0 where
+  pub growth : v.growth ≡ w.growth
+  pub locks : Grows w.locks v.locks
+  pub full : (x : Loc) → r x ≡ true → Full v x
+  pub heap : (x : Loc) → r x ≡ true → v.heap x ≡ w.heap x
+
+-- The invariant holds, and everyone who sees the protected memory knows that:
+-- it says nothing about other memory.
+pub record Keeps (g : C.Guard) (w v : World) : Type 0 where
+  pub region : (x : Loc) → protected g v x ≡ protected g w x
+  pub inv : Says (g.inv v)
+
+pub record Locks {P : Type 0} (o : Calls) (k : ℕ) (m : Mem P) (g : P → C.Guard) (l : Loc) (p : P)
+    (w : World) (rest : World → Type 1) : Type 1 where
+  pub guards : Guards o k m g
+  pub rank : ℕ
+  pub shared : Shared w l k m p rank
+  pub order : Below w rank
+  pub then : (now : World) → Granted (g p) l w now → rest now
+
+pub record Unlocks {P : Type 0} (o : Calls) (k : ℕ) (m : Mem P) (g : P → C.Guard) (l : Loc) (p : P)
+    (w : World) (rest : World → Type 1) : Type 1 where
+  pub guards : Guards o k m g
+  pub rank : ℕ
+  pub shared : Shared w l k m p rank
+  pub held : w.held l ≡ true
+  pub full : (x : Loc) → protected (g p) w x ≡ true → Full w x
+  pub keeps : (v : World) → Agrees (protected (g p) w) w v → Keeps (g p) w v
+  pub then : (now : World) → Later (freed (without w (protected (g p) w)) l) now → rest now
+
+-- What sharing a mutex takes from the goroutine for good
+abbrev pub given : C.Guard → World → Loc → Loc → Bool
+given g w l x = same x l || g.constant x || protected g w x
+
+pub record Publishes {P : Type 0} (o : Calls) (k : ℕ) (m : Mem P) (g : P → C.Guard) (l : Loc)
+    (p : P) (rank : ℕ) (w : World) (rest : World → Type 1) : Type 1 where
+  pub guards : Guards o k m g
+  pub full : (x : Loc) → given (g p) w l x ≡ true → Full w x
+  pub apart : (x : Loc) → protected (g p) w x ≡ true → same x l || (g p).constant x ≡ false
+  pub keeps : (v : World) → Agrees (protected (g p) w) w v → Keeps (g p) w v
+  pub then :
+      (now : World) → Later (without w (given (g p) w l)) now → Shared now l k m p rank → rest now
+
+-- What a goroutine knows after it started another one
+pub record Started (needs : Access) (w now : World) : Type 0 where
+  pub next : w.next ≤ now.next
+  pub growth : now.growth ≡ w.growth
+  pub locks : Grows w.locks now.locks
+  pub held : now.held ≡ w.held
+  pub own : (x : Loc) → any needs x ≡ false → now.own x ≡ w.own x
+  pub part : (x : Loc) → needs.reads x ≡ true → needs.writes x ≡ false → 𝟘 <ᵠ now.own x
+  pub heap : (x : Loc) → 𝟘 <ᵠ now.own x → now.heap x ≡ w.heap x
+  pub valid : Valid now
+
+-- A new goroutine has to unlock nothing.
+abbrev pub starting : World → Shares → World
+starting w m = record w { own = m; held = λ _. false; rest = λ _. 𝟘 }
+
+-- The world of a callee. The caller keeps what it doesn't lend.
+abbrev pub entering : World → Shares → World
+entering w m = record w { own = m; rest = λ l. w.rest l +ᵠ (w.own l - m l) }
+
+-- The contract of a new goroutine still holds when it gets its first turn.
+pub record Waits {A B : Type 0} (c : C.Duty A B) (a : A) (w now : World) : Type 0 where
+  pub reads : (l : Loc) → (needs c.base now a).reads l ≡ (needs c.base w a).reads l
+  pub writes : (l : Loc) → (needs c.base now a).writes l ≡ (needs c.base w a).writes l
+  pub apart : (needs c.base now a).apart
+  pub pre : Says (c.base.pre now a)
+
+pub record Spawns {A B : Type 0} (o : Calls) (q : Shares) (id : ℕ) (c : C.Duty A B) (w : World)
+    (a : A) (rest : World → Type 1) : Type 1 where
+  pub meets : o.duty A B id ≡ some c
+  pub lent : Lent (needs c.base w a) w
+  pub requires : (lent : Shares) (now : World)
+      → Permits (needs c.base w a) lent
+      → Later (starting w lent) now
+      → Waits c a w now
+  -- It can't end while it still has to unlock a mutex.
+  pub pays : (v : World) (r : B) (m : Loc) → c.debts (seen v) a r (λ _. false) m ≡ false
+  pub then : (now : World) → Started (needs c.base w a) w now → rest now
+
+-- What the callee returned, as its contract sees it
+abbrev pub leaving : World → World → Shares → Shares → World
+leaving w now lent back = record now { own = back; rest = (entering w lent).rest }
+
+-- What the caller learns when a call of such a function returns. It can return
+-- permissions that the caller didn't have before.
+pub record Done {A B : Type 0} (c : C.Duty A B) (q : Shares) (w : World) (a : A) (r : B)
+    (now : World) (lent back : Shares) : Type 0 where
+  pub ensures : Says (c.base.post (entering w lent) a r (leaving w now lent back))
+  pub held : (m : Loc) → now.held m ≡ c.debts (seen w) a r w.held m
+  pub apart : (returns c.base w a r now).apart
+  pub full : (l : Loc) → (returns c.base w a r now).writes l ≡ true → Full now l
+  pub pos : (l : Loc) → (returns c.base w a r now).reads l ≡ true → 𝟘 <ᵠ now.own l
+  pub frame : Near (needs c.base w a).writes (moved c.base w a now) w now
+  pub valid : Valid now
+
+pub record Acts {A B : Type 0} (o : Calls) (q : Shares) (id : ℕ) (c : C.Duty A B) (w : World)
+    (a : A) (rest : B → World → Type 1) : Type 1 where
+  pub meets : o.duty A B id ≡ some c
+  pub lent : Lent (needs c.base w a) w
+  pub requires :
+      (lent : Shares) → Permits (needs c.base w a) lent → Says (c.base.pre (entering w lent) a)
+  pub then : (r : B) (now : World) (lent back : Shares) → Done c q w a r now lent back → rest r now
+
+abbrev pub Only : Bool → Type 1 → Type 1
+Only true p = p
+Only false p = Empty
+
+-- The conditions of one such step. `rest` is about the world after it.
+abbrev pub Synced : {σ : Type 0}
+    → Calls
+    → Scope
+    → C.Sync σ
+    → (Loc → Bool)
+    → World
+    → σ
+    → ((Loc → Bool) → World → Type 1)
+    → Type 1
+Synced o x (C.lock k m g e) d w s rest =
+    let (l, p) = eval (e w s) in
+    checked (e w s) (Locks o k m g l p w λ now. rest (λ x. d x || protected (g p) now x) now)
+Synced o x (C.unlock k m g e) d w s rest =
+    let (l, p) = eval (e w s) in
+    checked (e w s) (Unlocks o k m g l p w λ now. rest (λ x. d x || protected (g p) w x) now)
+Synced o x (C.share k m g e) d w s rest =
+    let (l, p, rank) = eval (e w s) in
+    checked (e w s) (Publishes o k m g l p rank w λ now. rest (λ x. d x || given (g p) w l x) now)
+Synced o x (C.spawn id c a) d w s rest = checked (a w s) (
+    Spawns o x.part id c w (eval (a w s))
+      λ now. rest (λ x. d x || any (needs c.base w (eval (a w s))) x) now)
 
 -- The body and the exit are about any world `w'` and any values `u` of the
 -- variables that the loop changes.
@@ -216,6 +421,11 @@ vc o x (C.check n e a) d w s q = Says (e w s) × Lent (a w s) w × q C.next d w 
 vc o x C.brk d w s q = q C.broke d w s
 vc o x C.cont d w s q = q C.continued d w s
 vc o x (C.ret e) d w s q = checked (e w s) (q (C.gave (eval (e w s))) d w s)
+vc o x (C.sync y) d w s q = Only x.busy (Synced o x y d w s λ d now. q C.next d now s)
+vc o x (C.act {A} {B} id c a k) d w s q = Only x.busy (
+    checked (a w s) (
+      Acts o x.part id c w (eval (a w s))
+        λ r now. vc o x (k r) (λ l. d l || moved c.base w (eval (a w s)) now l) now s q))
 
 -- ── The conditions of one loop, so that a proof can state them separately
 

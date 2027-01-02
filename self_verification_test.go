@@ -104,10 +104,11 @@ func TestSelfVerification(t *testing.T) {
 		"/internal/property.index", "/internal/property/worker.gvBool", "/internal/property/worker.gvIntegers", ".newLibrary", "/internal/antt.(term).isEmpty", "/internal/guard.(Problem).Error",
 		".(param).lexeme", ".sentinel", "/internal/antt.sameBox", "/internal/ir.newFinder", "/internal/antt.newDefinitions", ".visit",
 		".arithmeticOp", "/internal/property.call", ".isLoop", ".isSwitch", ".elementAt",
+		"/internal/antt.orSame",
 	}
 	for _, node := range strings.Fields(`
 		Skip Reject Block Assign If Check Return Break Continue Loop
-		Range Store Bind Call New NewMap Make Append Copy Bytes Visit`) {
+		Range Store Bind Call New NewMap Make Append Copy Bytes Visit Start Locking`) {
 		required = append(required, "/internal/ir.("+node+").command")
 	}
 	for _, node := range strings.Fields(`
@@ -117,7 +118,8 @@ func TestSelfVerification(t *testing.T) {
 		Unary Binary Select Record Access Reslice With Box HasType
 		Unbox UnboxOr Var Counter Deref ApplyBuiltin
 		Abstract Holding Payload SameType Satisfies Visited
-		BuiltBy Component Construct Match`) {
+		BuiltBy Component Construct Match FrozenField HeldMutex
+		MayWait MayWaitAny SharedMutex`) {
 		required = append(required, "/internal/ir.("+node+").valueNode")
 	}
 	declared := regexp.MustCompile(`^(/[^.]*)?\.(\([^)]*\)\.)?[^.]+$`)
@@ -164,7 +166,7 @@ func TestSelfVerification(t *testing.T) {
 				delete(seen, key)
 			}
 		}
-		if literals < 38 {
+		if literals < 48 {
 			t.Errorf("%s: only %d function literals", status, literals)
 		}
 		if command == "check" && len(seen) > len(required) {

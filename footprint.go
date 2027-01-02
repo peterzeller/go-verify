@@ -64,7 +64,8 @@ func (x *expr) path() string {
 // entry names the clause to add and the first access that needs it.
 func (s *source) missingBorrows(b *binding) []string {
 	fn := b.fn
-	if fn == nil || fn.Body == nil {
+	// A mutex can give permissions as well, which this doesn't know.
+	if fn == nil || fn.Body == nil || s.concurrent(fn) {
 		return nil
 	}
 	params := s.parameterObjects(fn)

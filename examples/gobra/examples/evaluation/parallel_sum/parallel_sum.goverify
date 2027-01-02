@@ -97,7 +97,7 @@ func update(s []int, pos int, val int) {
     // TODO gobra[recursive pure function]: ensures GhostSum(s) == old(GhostSum(s)) + val
 }
 
-// TODO needs an `extern func` contract for sync.Lock.
+// TODO needs an `extern func` contract for sync.Done.
 func worker(w *sync.WaitGroup, accum *Accum, val int, seenSlice []int, pos int) {
     borrows write(accum)
     requires accum != nil

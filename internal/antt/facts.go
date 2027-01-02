@@ -189,6 +189,14 @@ func (p printer) fact(v ir.Value) term {
 		}
 	case ir.Satisfies:
 		return p.satisfies(x)
+	case ir.SharedMutex:
+		return p.sharedFact(x.Mutex)
+	case ir.HeldMutex:
+		return p.heldFact(x.Mutex)
+	case ir.MayWait:
+		return p.waitFact(x.At)
+	case ir.MayWaitAny:
+		return that(app("L.Holds_none", p.world()))
 	case ir.Holding:
 		return p.holding(x)
 	case ir.Quantifier:
@@ -211,7 +219,7 @@ func sameBox(x, y ir.Value) (a, b ir.Value, ok bool) {
 // isStatement reports whether v has a truth value that no program can compute.
 func isStatement(v ir.Value) bool {
 	switch x := v.Node.(type) {
-	case ir.Quantifier, ir.Satisfies, ir.Holding:
+	case ir.Quantifier, ir.Satisfies, ir.Holding, ir.SharedMutex, ir.HeldMutex, ir.MayWait, ir.MayWaitAny:
 		return isBool(v.Type)
 	case ir.Invoke:
 		f, ok := x.Fn.Node.(ir.FunctionOf)
@@ -236,7 +244,7 @@ func (p printer) denial(v ir.Value) term {
 		x.All = !x.All
 		x.Body = ir.Value{Type: x.Body.Type, Node: ir.Unary{Op: token.NOT, X: x.Body}}
 		return p.quantifier(x)
-	case ir.Satisfies, ir.Holding:
+	case ir.Satisfies, ir.Holding, ir.SharedMutex, ir.HeldMutex, ir.MayWait, ir.MayWaitAny:
 		return app("E.implies", p.fact(v), that(atom("⊥")))
 	case ir.Invoke:
 		// A parameter of a definition of a fact stands for a fact.
@@ -605,6 +613,10 @@ type definitions struct {
 	// parameters stay as they are.
 	values map[string]term
 	vars   []named
+	// mutexes are the declarations of the mutexes by their name in the module,
+	// owes the mutexes that a contract hands over or takes.
+	mutexes map[string]guarded
+	owes    map[string][]owed
 	// given are the interface contracts that the module takes as parameters,
 	// and contract is the one whose record is being printed.
 	given    *given

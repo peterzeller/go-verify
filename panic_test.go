@@ -34,7 +34,7 @@ func TestPanicStatements(t *testing.T) {
 			"func F(x int) int { requires x > 0 after call panic { assert false } }", verified, ""},
 
 		{"function called panic", "func F(x int) int { panic := func(int) {}; panic(x); return x }", positive, invalid, "no matching contract for the function literal F.panic"},
-		{"in a goroutine", "func F(x int) int { go panic(x); return x }", positive, unsupported, ""},
+		{"in a goroutine", "func F(x int) int { if x <= 0 { go panic(x) }; return x }", positive, verified, ""},
 		{"recover", "func F(x int) int { recover(); return x }", positive, unsupported, ""},
 		{"marked", "func F(x int) int { if x <= 0 { panic(x) }; return x }", "func F(x int) int { requires x > 0 unreachable panic }", invalid, "unused unreachable"},
 		{"assumption for its argument", "func text(x int) string { return \"\" }\nfunc F(x int) int { if x <= 0 { panic(text(x)) }; return x }",

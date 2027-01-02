@@ -98,6 +98,7 @@ rg -L -n '^\s*((instance|unfoldable|abbrev|pub) )*\S*mod\S*lt\S*( \{[^}]*\})? :'
 | who owns what, before and after stores and calls | `Proof.antt` |
 | updates through a writable struct pointer, e.g. `G.fields_p.X` in `Move` | `Fields.antt` |
 | the steps of loops and returns | `Steps.antt` |
+| mutexes and goroutines | `LockSteps.antt`, `Locks.antt` |
 | regions, equality tests, encoding | `Facts.antt` |
 | words, sizes and reading after a write | `Solve.antt` |
 | numbers that overflow | `Wrap.antt` |

@@ -2,5 +2,9 @@
 
 package issue272
 
-// TODO `go` statements aren't supported.
-func foo2() {}
+import b "github.com/peterzeller/go-verify/examples/gobra/issues/000272/pkg"
+
+// gobra-diff[added]: `assumes b.Rectangle.Area`, because Area has no checked body.
+func foo2() {
+    assumes b.Rectangle.Area
+}

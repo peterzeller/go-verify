@@ -39,6 +39,7 @@ type source struct {
 	constants            constantIndex
 	abstract             *interfaces  // see the method interfaces
 	math                 *mathematics // see the method mathematics
+	locks                *mutexes     // see the method mutexes
 	declaring            int          // types whose declaration is being resolved
 }
 

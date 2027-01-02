@@ -152,7 +152,7 @@ func checkType(t types.Type, pos token.Position, seen map[types.Type]bool) {
 // count, and pointers to distinct zero-size variables may be equal.
 func hasEquality(t types.Type) bool {
 	guard.Depth()
-	if ir.IsError(t) {
+	if ir.IsError(t) || ir.IsMutex(t) {
 		return false
 	}
 	if ir.IsInductive(t) {
@@ -180,6 +180,9 @@ func hasEquality(t types.Type) bool {
 
 func zeroSize(t types.Type) bool {
 	guard.Depth()
+	if ir.IsMutex(t) {
+		return false
+	}
 	switch u := guard.Underlying(t).(type) {
 	case *types.Array:
 		return u.Len() == 0 || zeroSize(u.Elem())

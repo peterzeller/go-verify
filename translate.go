@@ -54,6 +54,9 @@ type translation struct {
 func (s *source) signature(b *binding) *ir.Contract {
 	d := b.d
 	if d.block != nil {
+		if b.fn != nil && s.concurrent(b.fn) {
+			fail(unsupported, d.name.pos, "%s can lock a mutex or start a goroutine, so other goroutines see what it does. The contract of an interface or a function type can't allow that yet", b.fn.key)
+		}
 		return methodSignature(b, d.block.contract, d.block)
 	}
 	p := &ir.Contract{Signature: b.sig, Method: b.method, Definitions: s.definitionFile(b.spec)}
@@ -67,8 +70,13 @@ func (s *source) signature(b *binding) *ir.Contract {
 		checkDataType(result.Type(), d.name.pos)
 	}
 	entry := newLogic(s, b, false)
+	entry.shared = entry.sharedBy(d)
+	p.Concurrent = b.fn != nil && s.concurrent(b.fn)
 	p.Borrows = entry.clauses(d.borrows.exprs)
 	p.Pre = entry.clauses(d.requires.exprs)
+	if len(d.waits.exprs) > 0 {
+		p.Pre = conjoin(p.Pre, entry.waiting(d.waits))
+	}
 	if s.starts(b.fn) {
 		s.ownStart(b)
 		p.Pre = s.startCondition(b, p.Pre)
@@ -80,7 +88,10 @@ func (s *source) signature(b *binding) *ir.Contract {
 			p.Pre = conjoin(negate(boolNode(ir.ApplyBuiltin{Op: ir.IsNil, Args: []ir.Value{ptr}})), p.Pre)
 		}
 	}
-	p.Post = newLogic(s, b, true).clauses(d.ensures.exprs)
+	exit := newLogic(s, b, true)
+	exit.shared = exit.sharedBy(d)
+	p.Post = exit.clauses(d.ensures.exprs)
+	checkHeld(p, d)
 	return p
 }
 
@@ -104,8 +115,10 @@ func (s *source) translate(name string) artifact {
 	v := &valueBuilder{
 		translation: t, expressionBuilder: &expressionBuilder{info: &s.info, src: s, position: s.pos},
 		vars: map[types.Object]ir.Var{}, names: map[string]bool{}, chosen: map[string]bool{}, nils: map[ast.Expr]types.Type{},
+		shared: append(ir.SharedIn(p.Borrows), ir.SharedIn(p.Pre)...), created: map[ir.Local]bool{}, origins: map[ir.Var]ir.Value{}, changed: s.localsOf(fn).changed,
 	}
 	v.body = v
+	v.frozen = v.frozenField
 	if own := b.spec.decls[fn.key]; b.d.block != nil && own != nil && own.body == nil && !s.reachesInterface(fn, map[*function]bool{}) {
 		p.Body = t.delegated(fn)
 	} else {
@@ -146,6 +159,9 @@ func (s *source) translate(name string) artifact {
 		}
 	}
 	t.recursion(s.keyFor(name))
+	if p.Concurrent && p.Recursion != nil {
+		fail(unsupported, b.d.name.pos, "%s calls itself and has something to do with other goroutines", name)
+	}
 	t.limits(fn)
 	contract := "contract " + b.d.name.pos.String()
 	if b.implicit {
@@ -248,6 +264,10 @@ func (v *valueBuilder) callStatement(c *ast.CallExpr) ir.Cmd {
 		v.copyElements(c, &seq)
 		return seq.then(ir.Skip{})
 	}
+	if step := v.mutexCall(c, &seq); step != nil {
+		v.checkOrder(c)
+		return seq.then(block(append(v.asserts("before", c, c.Pos()), step())))
+	}
 	name, actuals := v.callee(c)
 	if name == "" {
 		v.rejectCall(c)
@@ -264,6 +284,9 @@ func (v *valueBuilder) neverRuns(c *ast.CallExpr) ir.Cmd {
 		// Like an index out of range, a panic must never happen. So the
 		// argument doesn't matter and can use unsupported Go.
 		return block(append(v.asserts("before", c, c.Pos()), ir.Reject{}))
+	}
+	if v.mutexMethod(c) != "" {
+		return nil
 	}
 	name, _ := v.callee(c)
 	if clause, pos, ok := v.named(v.d.unreachable, name); ok {
@@ -303,6 +326,9 @@ func (v *valueBuilder) helper(c *ast.CallExpr, name string) (int, *ir.Contract) 
 		key, several := v.calledContract(v.fn, v.name, d, fn)
 		if several {
 			fail(invalid, v.d.name.pos, "%s has several implement blocks and no contract of its own. Choose one for the call with uses, or add requires and ensures", fn.key)
+		}
+		if fn.src != v.source && v.source.concurrent(fn) {
+			v.reject(c, fn.key+" of another package locks a mutex or starts a goroutine")
 		}
 		name = v.refer(fn, key)
 	} else if spec, ok := v.d.uses[name]; ok {

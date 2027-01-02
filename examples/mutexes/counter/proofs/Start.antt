@@ -1,0 +1,30 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Goroutine use Conditions
+from goverify.GV.LockSteps use held_still
+from goverify.GV.Proof use nothing
+from goverify.GV.Steps use reads
+use goverify.Generated.examples_mutexes_counter_Start as G
+from std.Path use refl
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      meets = deps.0;
+      lent = record {
+        apart = grind only routine;
+        full = grind only routine;
+        part = grind only routine;
+      };
+      requires = λ lent first can before. record {
+        reads = λ _. refl;
+        writes = λ _. refl;
+        apart = grind only routine;
+        pre = refl;
+      };
+      pays = λ _ _ _. refl;
+      then = λ now started. record {
+        owned = λ _ _. nothing;
+        ensures = λ _ _. tt;
+        pays = held_still started.held λ _. refl;
+      };
+    })

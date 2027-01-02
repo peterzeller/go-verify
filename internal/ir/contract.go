@@ -469,6 +469,14 @@ func Operands(v Value) []Value {
 		return x.Args
 	case Deref:
 		return []Value{x.Root}
+	case SharedMutex:
+		return x.Mutex.values()
+	case FrozenField:
+		return x.Mutex.values()
+	case HeldMutex:
+		return x.Mutex.values()
+	case MayWait:
+		return []Value{x.At.Root}
 	case Construct:
 		return x.Args
 	case BuiltBy:
@@ -556,6 +564,8 @@ func Executable(v Value) bool {
 	switch v.Node.(type) {
 	case Satisfies, Abstract:
 		return false // unknown functions
+	case SharedMutex, HeldMutex, MayWait, MayWaitAny, FrozenField:
+		return false // the model with one goroutine has no mutexes
 	case Construct, BuiltBy, Component, Match:
 		return false
 	}

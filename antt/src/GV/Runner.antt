@@ -411,6 +411,9 @@ initial growth i = record {
   heap = λ l. W.cells (object i.objects l.0) l.1;
   next = i.next;
   growth = λ id. growth;
+  locks = λ _. none;
+  held = λ _. false;
+  rest = λ _. 𝟘;
 }
 
 -- The first number of a reply. The second and third are what is wrong with a
