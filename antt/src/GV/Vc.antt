@@ -402,13 +402,15 @@ pub record First (t : ℕ) (i : Lock) (lent : Shares) (w now : World) : Type 0 w
   pub valid : Valid now
 
 -- What the function knows after it started a task
-pub record Begun (t : ℕ) (i : Lock) (lent due : Shares) (w now : World) : Type 0 where
+pub record Begun (needs : Access) (t : ℕ) (i : Lock) (lent due : Shares) (w now : World) : Type 0 where
   pub next : w.next ≤ now.next
   pub growth : now.growth ≡ w.growth
   pub locks : Grows w.locks now.locks
   pub held : now.held ≡ w.held
   pub own : now.own ≡ (began w t lent due).own
   pub out : now.out ≡ (began w t lent due).out
+  -- It can still read what it lent for reading only.
+  pub part : (x : Loc) → needs.reads x ≡ true → needs.writes x ≡ false → 𝟘 <ᵠ now.own x
   pub heap : (x : Loc) → 𝟘 <ᵠ now.own x → now.heap x ≡ w.heap x
   pub task : now.locks (token t) ≡ some i
   pub valid : Valid now
@@ -463,7 +465,7 @@ pub record Begins {A : Type 0} (o : Calls) (q : Shares) (id : ℕ) (c : C.Duty A
             (settled v' (amount (back (seen w) a) p)))
   pub then : (p : Shares) (now : World)
       → Part p
-      → Begun t
+      → Begun (needs c.base w a) t
           (registered id m a rank w (amount (needs c.base w a) p) (amount (back (seen w) a) p))
           (amount (needs c.base w a) p)
           (amount (back (seen w) a) p)

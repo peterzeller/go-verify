@@ -1581,10 +1581,26 @@ mod _ {σ R : Type 0} {o : Calls} (ho : Honest o) {x : Scope} (hx : Entry x) whe
               held = z.held;
               own = z.own;
               out = z.out;
+              part = λ l r n.
+                  rw (z.own, off_token l r, r, n)
+                    (S.left_some (w.own l) _
+                      (S.lend_strict (w.own l) (x.part l) (hx.part l).1 (y.lent.part l r)));
               heap = λ l pos. z.heap l (all_pos hb l (subst (λ f. 𝟘 <ᵠ f l) z.own pos));
               task = known;
               valid = (solid_later hb z).valid;
             }))
+        where
+          off_token : (l : Loc)
+              → (needs c.base w v).reads l ≡ true
+              → same l (token t) ≡ false
+          off_token l r = go (same l (token t)) refl
+            where
+              go : (b : Bool) → same l (token t) ≡ b → same l (token t) ≡ false
+              go false e = e
+              go true e =
+                  absurd (false≢true
+                    (sym (S.or_left ((needs c.base w v).reads (token t)) _ y.apart)
+                      ∙ sym (ap (needs c.base w v).reads (same_eq l (token t) e)) ∙ r))
 
   -- ── Loops
 

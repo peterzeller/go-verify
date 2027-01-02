@@ -254,6 +254,24 @@ none_split m r n h k e = linarith (over L & h & k & e) (reify atoms) found tt
 pub none_lost : (a b c : ℚ) → a ≤ b → b + c ≤ 𝟙 → a + c ≡ 𝟙 → b ≤ a
 none_lost a b c h k e = linarith (over L & h & k & e) (reify atoms) found tt
 
+pub sum_fst_less : (a b : ℚ) → 𝟘 ≤ b → a ≤ a + b
+sum_fst_less a b h = linarith (over L & h) (reify atoms) found tt
+
+pub sum_snd_less : (a b : ℚ) → 𝟘 ≤ a → b ≤ a + b
+sum_snd_less a b h = linarith (over L & h) (reify atoms) found tt
+
+pub sum_same : (a : ℚ) → a + 𝟘 ≡ a
+sum_same a = sum_zero a 𝟘 refl
+
+pub sum_left_out : (a b : ℚ) → a + b - a ≡ b
+sum_left_out a b = linarith (over L) (reify atoms) found tt
+
+pub begun_same : (o l d u : ℚ) → d ≡ l → o - l + (u + d) ≡ o + u
+begun_same o l d u h = linarith (over L & h) (reify atoms) found tt
+
+pub sum_comm : (a b : ℚ) → a + b ≡ b + a
+sum_comm a b = linarith (over L) (reify atoms) found tt
+
 pub zero_one : 𝟘 < 𝟙
 zero_one = Q.unit_fraction-pos 0
 

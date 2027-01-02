@@ -1,0 +1,199 @@
+-- Tasks of a wait group: what a function keeps in mind about the goroutines
+-- that it started with wg.Go and didn't wait for yet, and the rules for
+-- starting one and for waiting.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from goverify.GV.Access use Access
+use goverify.GV.Access as A
+use goverify.GV.Cmd as C
+from goverify.GV.Cmd use Calls, Cmd, Duty
+use goverify.GV.Expr as E
+from goverify.GV.Expr use Expr, Fact, Says
+from goverify.GV.Locks use Mutexes
+from goverify.GV.Vc use Below, Grows, mine, right, settled, token
+use goverify.GV.World as W
+from goverify.GV.World use Loc, Lock, Mem, Shares, Val, Valid, World, alloc
+use native.Bool as N
+use native.Int as Z
+from native.Rat use 𝟘, 𝟙, ◌+◌ as ◌+ᵠ◌, ◌<◌ as ◌<ᵠ◌, ◌≤◌ as ◌≤ᵠ◌
+from std.Bool use Bool, false, true, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ── What a task promises
+
+-- For the number and the arguments of a function that runs as a task: what its
+-- contract ensures about the world at the start and one after the end
+abbrev pub Promises : Type 1
+Promises = List (ℕ × (Val → World → World → Fact))
+
+abbrev pub promise : {A : Type 0} → ℕ → Mem A → Duty A Unit → ℕ × (Val → World → World → Fact)
+promise id m c = (id, λ v w now. c.base.post w (m.dec v) tt now)
+
+abbrev pub chosen : Bool → Type 0 → Type 0 → Type 0
+chosen true p q = p
+chosen false p q = q
+
+abbrev pub kept_by : Promises → ℕ → Val → World → World → Type 0
+kept_by [] k v w now = Unit
+kept_by (p ∷ ps) k v w now = chosen (N.eqb p.0 k) (Says (p.1 v w now)) (kept_by ps k v w now)
+
+abbrev pub promised : Promises → ℕ → Val → World → Option W.Pending → Type 0
+promised ps k a v none = Unit
+promised ps k a v (some p) = kept_by ps k a (W.past p) (settled v p.due)
+
+-- The task with this lock is done in `v`, and has kept its promise.
+abbrev pub Kept_at : Promises → Option Lock → World → Type 0
+Kept_at ps none v = Unit
+Kept_at ps (some i) v = promised ps i.kind i.param v i.task
+
+-- ── The tasks that run
+
+abbrev pub listed : List ℕ → ℕ → Bool
+listed [] t = false
+listed (u ∷ us) t = N.eqb u t || listed us t
+
+abbrev pub Distinct : List ℕ → Type 0
+Distinct [] = Unit
+Distinct (t ∷ ts) = (listed ts t ≡ false) × Distinct ts
+
+abbrev pub due_of : Option W.Pending → Shares
+due_of none l = 𝟘
+due_of (some p) l = p.due l
+
+abbrev pub due_at : Option Lock → Shares
+due_at none l = 𝟘
+due_at (some i) l = due_of i.task l
+
+-- What the tasks give back
+abbrev pub owed : Mutexes → List ℕ → Shares
+owed locks [] l = 𝟘
+owed locks (t ∷ ts) l = due_at (locks (token t)) l +ᵠ owed locks ts l
+
+-- The function started `t` after `entry` and can wait for it.
+pub record Running (entry : World) (next : ℕ) (locks : Mutexes) (own : Shares) (t : ℕ) : Type 0
+    where
+  pub i : Lock
+  pub p : W.Pending
+  pub known : locks (token t) ≡ some i
+  pub task : i.task ≡ some p
+  pub order : Below entry i.rank
+  pub old : entry.next ≤ t
+  pub here : t < next
+  pub mine : own (right t) ≡ 𝟙
+  pub low : (l : Loc) → 𝟘 ≤ᵠ p.due l
+  pub young : (l : Loc) → next ≤ l.0 → p.due l ≡ 𝟘
+
+pub record Open_ (entry : World) (ts : List ℕ) (next : ℕ) (locks : Mutexes) (own out : Shares)
+    : Type 0 where
+  pub each : (t : ℕ) → listed ts t ≡ true → Running entry next locks own t
+  pub apart : Distinct ts
+  pub sum : (l : Loc) → out l ≡ owed locks ts l
+  pub clean : (l : Loc) → listed ts l.0 ≡ true → owed locks ts l ≡ 𝟘
+
+-- The tasks `ts` are those that the function can still wait for. It gets back
+-- what they owe and nothing else.
+abbrev pub Open : World → List ℕ → World → Type 0
+Open entry ts w = Open_ entry ts w.next w.locks w.own w.out
+
+-- All tasks in `ts` are done in `v`.
+abbrev pub Finished : Promises → List ℕ → Mutexes → World → Type 0
+Finished ps ts locks v = (t : ℕ) → listed ts t ≡ true → Kept_at ps (locks (token t)) v
+
+-- `Q` holds as soon as all tasks in `ts` are done.
+abbrev pub After : Promises → List ℕ → Mutexes → (World → Fact) → Type 0
+After ps ts locks Q = (v : World) → Grows locks v.locks → Finished ps ts locks v → Says (Q v)
+
+-- ── Commands
+
+-- The variable of the program with the list of tasks
+pub record Place (σ : Type 0) : Type 0 where
+  pub get : σ → List ℕ
+  pub set : List ℕ → σ → σ
+  pub got : (ts : List ℕ) (s : σ) → get (set ts s) ≡ ts
+  pub same_ : (s : σ) → set (get s) s ≡ s
+  pub twice : (ts us : List ℕ) (s : σ) → set ts (set us s) ≡ set ts s
+
+abbrev pub tokens : ℕ → Val
+tokens = W.cells [ W.none, W.none ]
+
+-- The world with a new object for a task
+abbrev pub reserved : World → World
+reserved w = alloc w tokens
+
+-- What a task gives back when it is done
+abbrev pub gives_back : {A : Type 0} → Duty A Unit → World → A → Access
+gives_back c v a = A.both (c.base.keeps v a) (c.base.gives v a tt v)
+
+abbrev pub start_task : {σ R A : Type 0}
+    → Place σ
+    → ℕ
+    → Duty A Unit
+    → Mem A
+    → (World → σ → Expr (A × ℕ))
+    → Cmd σ R
+start_task g id c m e =
+    C.bind e λ x. C.alloc (λ _ _. tokens) λ t.
+      C.seq (C.sync (C.task id c m (gives_back c) λ _ _. E.pure (t, x.0, x.1)))
+        (C.assign λ _ s. E.pure (g.set (t ∷ g.get s) s))
+
+abbrev pub first : List ℕ → ℕ
+first [] = 0
+first (t ∷ ts) = t
+
+abbrev pub others : List ℕ → List ℕ
+others [] = []
+others (t ∷ ts) = ts
+
+abbrev pub any_left : List ℕ → Bool
+any_left [] = false
+any_left (t ∷ ts) = true
+
+abbrev pub length : List ℕ → ℕ
+length [] = 0
+length (t ∷ ts) = suc (length ts)
+
+-- The memory that `now` shows is the same in `v`, without the objects of tasks.
+pub record Onward (ts : List ℕ) (now v : World) : Type 0 where
+  pub growth : v.growth ≡ now.growth
+  pub heap : (l : Loc) → listed ts l.0 ≡ false → 𝟘 <ᵠ now.own l → v.heap l ≡ now.heap l
+  pub locks : Grows now.locks v.locks
+
+-- What the function knows while it waits for the tasks `ts`, one after the
+-- other, where `rest` are still to come
+pub record Way (ps : Promises) (entry : World) (ts : List ℕ) (w now : World) (rest : List ℕ)
+    : Type 0 where
+  pub next : w.next ≤ now.next
+  pub growth : now.growth ≡ w.growth
+  pub locks : Grows w.locks now.locks
+  pub held : now.held ≡ w.held
+  pub valid : Valid now
+  pub sub : (t : ℕ) → listed rest t ≡ true → listed ts t ≡ true
+  pub open_ : Open entry rest now
+  pub own : (l : Loc) → listed ts l.0 ≡ false → mine now l ≡ mine w l
+  pub more : (l : Loc) → listed ts l.0 ≡ false → w.own l ≤ᵠ now.own l
+  pub heap : (l : Loc) → listed ts l.0 ≡ false → 𝟘 <ᵠ w.own l → now.heap l ≡ w.heap l
+  pub finished : (t : ℕ) → listed ts t ≡ true
+      → listed rest t ≡ false
+      → (v : World) → Onward ts now v
+      → Kept_at ps (w.locks (token t)) v
+
+abbrev pub wait_all : {σ R : Type 0} → Promises → World → Place σ → Cmd σ R
+wait_all ps entry g =
+    C.bind {τ = World × List ℕ} (λ now s. E.pure (now, g.get s)) λ before.
+      C.loop
+        (λ old new. g.set (g.get new) old)
+        (λ _ s. E.pure (any_left (g.get s)))
+        (λ now s. E.that (Way ps entry before.1 before.0 now (g.get s)))
+        (λ _ _. A.none)
+        (λ _ s. E.pure (Z.of_nat (length (g.get s))))
+        (C.seq (C.sync (C.await λ _ s. E.pure (first (g.get s))))
+          (C.assign λ _ s. E.pure (g.set (others (g.get s)) s)))
+        C.skip
+
+-- ── Contracts
+
+-- `o` keeps these promises.
+abbrev pub Honest : Promises → Calls → Type 1
+Honest [] o = Unit
+Honest (p ∷ ps) o = ((a : Val) (v w : World) → o.claim p.0 a v w ≡ p.1 a v w) × Honest ps o
