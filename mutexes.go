@@ -503,6 +503,16 @@ func checkHeld(c *ir.Contract, d *declaration) {
 	}
 }
 
+// aboutMutex reports whether an expression is shared(...) or held(...). A
+// definition or variable with such a name comes first.
+func (l *logic) aboutMutex(x *expr) bool {
+	if x.form != callExpr || x.callee != nil || x.text != "shared" && x.text != "held" {
+		return false
+	}
+	_, variable := l.names[x.text]
+	return !variable && l.definition(x.text) == nil
+}
+
 // sharedBy lists the mutexes that a contract always says are shared.
 // The fields in their order can then be read without a permission.
 func (l *logic) sharedBy(d *declaration) []ir.Mutex {
@@ -512,7 +522,7 @@ func (l *logic) sharedBy(d *declaration) []ir.Mutex {
 		if x == nil {
 			return
 		}
-		if x.form == callExpr && x.callee == nil && (x.text == "shared" || x.text == "held") && len(x.args) == 1 {
+		if l.aboutMutex(x) && len(x.args) == 1 {
 			var m *ir.Mutex
 			if diagnose(func() { _, m = l.mutexAt(x.arg(0)) }).status == 0 && m != nil && m.Decl.IsField() {
 				out = append(out, *m)

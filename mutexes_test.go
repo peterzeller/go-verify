@@ -40,6 +40,8 @@ func TestMutexErrors(t *testing.T) {
 		{"shared on return", "func F() *A { return &A{} }", accountMutex + "func F() *A { ensures shared(&result.mu) }", verified, ""},
 		{"order", lock, "type A struct { mu protects write(&n) mu ordered by id + 1 }\n" + useAccount, verified, ""},
 
+		{"definitions of the same names", "func F(a *A) int { return a.n }", "def shared(n int) bool { return n > 0 }\ndef held(n int) int { return n }\nfunc F(a *A) int { borrows read(a) requires a != nil && shared(a.n) ensures result == held(a.n) }", verified, ""},
+		{"own definition of shared", lock, accountMutex + "def shared(m *sync.Mutex) bool { return m != nil }\n" + useAccount, unsupported, ""},
 		{"without a declaration", lock, useAccount, invalid, "missing a declaration of what the mutex protects"},
 		{"without protects", lock, "type A struct { mu ordered by id }\n" + useAccount, invalid, "A.mu needs a protects clause"},
 		{"declared twice", lock, accountMutex + "type A struct { mu protects write(&n) mu ordered by id mu ordered by id }\n" + useAccount, invalid, "duplicate order of A.mu"},
