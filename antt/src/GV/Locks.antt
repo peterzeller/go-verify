@@ -1,6 +1,6 @@
 -- How contracts and programs speak about shared mutexes, and lemmas for the
 -- steps of their proofs.
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use ℕ, ◌<◌
 from goverify.GV.Cmd use Contract, Duty
 from goverify.GV.Vc use Below, Grows
 from goverify.GV.Facts use same_loc
@@ -32,9 +32,27 @@ abbrev pub Of_kind : ℕ → Option Lock → Type 0
 Of_kind k none = ⊥
 Of_kind k (some i) = i.kind ≡ k
 
--- No mutex that the goroutine holds comes before `l`, so it can wait for it.
+-- All mutexes in `held` are shared, and so nothing about them can change.
+abbrev pub Settled : (Loc → Bool) → Mutexes → Type 0
+Settled held locks =
+    (m : Loc) → held m ≡ true → (now : Mutexes) → Grows locks now → locks m ≡ now m
+
+-- Every mutex in `held` comes after `l`, so its owner can wait for `l`.
+abbrev pub Under : (Loc → Bool) → Mutexes → Loc → Type 0
+Under held locks l =
+    (i : Lock)
+    → locks l ≡ some i
+    → (m : Loc) (j : Lock)
+    → held m ≡ true
+    → locks m ≡ some j
+    → i.rank < j.rank
+
+pub record Waits (held : Loc → Bool) (locks : Mutexes) (l : Loc) : Type 0 where
+  pub under : Under held locks l
+  pub settled : Settled held locks
+
 abbrev pub Waits_for : World → Loc → Type 0
-Waits_for w l = (i : Lock) → w.locks l ≡ some i → Below w i.rank
+Waits_for w l = Waits w.held w.locks l
 
 abbrev pub Holds_none : World → Type 0
 Holds_none w = (l : Loc) → w.held l ≡ false

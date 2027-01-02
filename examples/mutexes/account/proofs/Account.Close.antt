@@ -1,9 +1,37 @@
--- Unfinished proof 3302b6201091: go-verify prove replaces it until you edit it.
+-- Unfinished proof 70828fd43757: go-verify prove replaces it until you edit it.
 -- antt info FILE:LINE:COLUMN shows what a hole asks for.
-from goverify.GV.Sound use Conditions
+from goverify.GV.Goroutine use Conditions
+from goverify.GV.LockSteps use holds_last, unlocked_last
+from goverify.GV.Permission use writable
+from goverify.GV.Proof use nothing, nothing_lent
+from std.Path use refl
 use goverify.Generated.examples_mutexes_account_Account_2eClose as G
 
 pub conditions : Conditions G.program
 conditions w q args o start deps =
     ((tt, λ _. (tt, λ _. (tt, λ _. tt))), λ requires.
-      ?rest)
+      record {
+        meets = deps.0;
+        lent = nothing_lent;
+        requires = λ lent can.
+            (requires.1.1.0, (requires.1.0, (requires.1.1.0, requires.1.1.1)));
+        then = λ r now _ _ done. (?safe,
+        (?safe2, record {
+          owned = ?writable;
+          then = (done.ensures.0, record {
+            guards = deps.1;
+            rank = _;
+            shared = (G.mutex_Account'mu_stays done.frame.locks requires.1.0);
+            held = (holds_last done.held);
+            full = ?full;
+            keeps = λ v agrees. record { region = λ _. refl;
+              inv = (?defined, ?protected); };
+            then = λ now2 later. record {
+              owned = λ _ _. nothing;
+              ensures = λ back can.
+                  ?ensures2;
+              pays = (unlocked_last later.held done.held ?free);
+            };
+          });
+        }));
+      })

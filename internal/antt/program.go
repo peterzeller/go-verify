@@ -15,7 +15,7 @@ import (
 
 // imports lists the names that a generated module may use.
 var imports = []struct{ module, names string }{
-	{"goverify.GV.Access", "A"}, {"goverify.GV.Cmd", "C"}, {"goverify.GV.Expr", "E"}, {"goverify.GV.Interface", "I"}, {"goverify.GV.Contents", "K"}, {"goverify.GV.Operators", "O"}, {"goverify.GV.Recursion", "R"}, {"goverify.GV.Sound", "S"}, {"goverify.GV.Owned", "T"}, {"goverify.GV.Vc", "V"}, {"goverify.GV.World", "W"}, {"goverify.GV.Goroutine", "Y"}, {"goverify.GV.Locks", "L"},
+	{"goverify.GV.Access", "A"}, {"goverify.GV.Cmd", "C"}, {"goverify.GV.Expr", "E"}, {"goverify.GV.Interface", "I"}, {"goverify.GV.Contents", "K"}, {"goverify.GV.Operators", "O"}, {"goverify.GV.Recursion", "R"}, {"goverify.GV.Sound", "S"}, {"goverify.GV.Owned", "T"}, {"goverify.GV.Vc", "V"}, {"goverify.GV.World", "W"}, {"goverify.GV.Goroutine", "Y"}, {"goverify.GV.Locks", "L"}, {"goverify.GV.LockSteps", "P"},
 	{"native.Int", "Z"},
 	{"goverify.GV.Objects", "J"}, {"goverify.GV.Runner", "B"}, {"goverify.GV.Execute", "X"}, {"goverify.GV.Floats", "F"},
 	{"goverify.GV.World", "Shares"}, {"Prim.Native.Nat", "suc ℕ ◌*◌ ◌+◌ ◌<◌ ◌≤◌"}, {"native.Int", "ℤ"}, {"std.Bool", "Bool cond false not true ◌&&◌ ◌||◌"},
@@ -238,7 +238,7 @@ func module(p *ir.Program) (string, *definitions) { return moduleFor(p, false, f
 func moduleFor(p *ir.Program, testing, linked bool, name string) (string, *definitions) {
 	p = guard.Ptr(p)
 	var b strings.Builder
-	defs := &definitions{out: &b, testing: testing, names: map[string]string{}, taken: map[string]bool{}, bodies: map[string]term{}, loops: map[string]loopInfo{}, facts: map[string]predicate{}, values: map[string]term{}, generics: map[string]map[string]bool{}, given: givenFor(p)}
+	defs := &definitions{out: &b, testing: testing, names: map[string]string{}, taken: map[string]bool{}, bodies: map[string]term{}, loops: map[string]loopInfo{}, facts: map[string]predicate{}, values: map[string]term{}, mutexes: map[string]guarded{}, owes: map[string][]owed{}, generics: map[string]map[string]bool{}, given: givenFor(p)}
 	for id, c := range p.Helpers {
 		if callsItself(p, id) {
 			continue

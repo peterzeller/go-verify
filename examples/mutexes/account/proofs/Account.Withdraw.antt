@@ -1,9 +1,51 @@
--- Unfinished proof dad1e4dab9bf: go-verify prove replaces it until you edit it.
+-- Unfinished proof 177f1234b580: go-verify prove replaces it until you edit it.
 -- antt info FILE:LINE:COLUMN shows what a hole asks for.
-from goverify.GV.Sound use Conditions
+from goverify.GV.Goroutine use Conditions
+from goverify.GV.LockSteps use below_by, holds_last, not_in, unlocked_last
+from goverify.GV.Permission use writable
+from goverify.GV.Proof use nothing
+from std.Path use refl
 use goverify.Generated.examples_mutexes_account_Account_2eWithdraw as G
 
 pub conditions : Conditions G.program
 conditions w q args o start deps =
     ((tt, λ _. (tt, λ _. (tt, λ _. (tt, λ _. tt)))), λ requires.
-      ?rest)
+      (requires.1.1.1.0, record {
+        guards = deps.0;
+        rank = _;
+        shared = requires.1.0;
+        order = below_by (λ _. refl) requires.1.0 requires.1.1.1.1.under;
+        then = λ now locked. (?safe, record {
+          then = λ yes. (requires.1.1.1.0, record {
+            guards = deps.0;
+            rank = _;
+            shared = (G.mutex_Account'mu_stays locked.locks requires.1.0);
+            held = (holds_last locked.held);
+            full = locked.full;
+            keeps = λ v agrees. record { region = λ _. refl;
+              inv = (?defined, ?protected); };
+            then = λ now2 later. record {
+              owned = λ _ _. nothing;
+              ensures = λ _ _. tt;
+              pays = (unlocked_last later.held locked.held (not_in requires.1.0 requires.1.1.1.1.under));
+            };
+          });
+          otherwise = λ no. (?safe2, (?safe3, record {
+            owned = ?writable;
+            then = (requires.1.1.1.0, record {
+              guards = deps.0;
+              rank = _;
+              shared = (G.mutex_Account'mu_stays locked.locks requires.1.0);
+              held = (holds_last locked.held);
+              full = locked.full;
+              keeps = λ v2 agrees2. record { region = λ _. refl;
+                inv = (?defined2, ?protected2); };
+              then = λ now3 later2. record {
+                owned = λ _ _. nothing;
+                ensures = λ _ _. tt;
+                pays = (unlocked_last later2.held locked.held (not_in requires.1.0 requires.1.1.1.1.under));
+              };
+            });
+          }));
+        });
+      }))

@@ -29,6 +29,8 @@ type closer struct {
 // those that close most holes come first.
 var closers = []closer{
 	{"grind only (routine, FACTS) STEPS", ""},
+	{"rw KEY (grind only (routine, FACTS) STEPS)", ""},
+	{"grind only (wrap, FACTS) STEPS", "order"},
 	{"grind only (RECORDS, FACTS) STEPS", ""},
 	{"grind only (routine, RECORDS, FACTS) STEPS", ""},
 	// These only compute, so they fail at once. The others can take long to
@@ -105,6 +107,7 @@ type Options struct {
 func Search(p *ir.Program, key string, options Options, check func(worker int, proof string) (string, bool)) (string, []Hole) {
 	outline, holes, defs := outlined(p)
 	s := newSearch(outline, defs.generated(key), options, check)
+	s.concurrent = p.Concurrent
 	var sizes []string
 	for i := range p.Signature.Params().Len() {
 		input, name := p.Signature.Params().At(i), "args."+inputName(p.Contract, i)
@@ -130,6 +133,9 @@ func Search(p *ir.Program, key string, options Options, check func(worker int, p
 			if strings.Contains(c.term, "GIVEN") && !strings.HasPrefix(last, "given") {
 				continue
 			}
+			if strings.Contains(c.term, "KEY") && !strings.HasPrefix(last, "(frozen_is ") {
+				continue
+			}
 			if strings.Contains(c.term, "visited") && !defs.visits {
 				continue
 			}
@@ -145,7 +151,7 @@ func Search(p *ir.Program, key string, options Options, check func(worker int, p
 			if s.notes[h.Name].exhausted[c.term] && c != closers[0] {
 				continue
 			}
-			facts, term := h.Facts, strings.NewReplacer("GIVEN", last, "EQUATIONS", strings.Join(defs.equations, ", "), "RECORDS", strings.Join(records, ", ")).Replace(c.term)
+			facts, term := h.Facts, strings.NewReplacer("GIVEN", last, "KEY", last, "EQUATIONS", strings.Join(defs.equations, ", "), "RECORDS", strings.Join(records, ", ")).Replace(c.term)
 			if strings.Contains(term, "SIZES") {
 				facts, term = slices.Concat(facts, sizes), strings.ReplaceAll(term, ", SIZES", "")
 			}
@@ -193,7 +199,7 @@ func Search(p *ir.Program, key string, options Options, check func(worker int, p
 		s.shorten()
 	}
 	s.settle()
-	proof, _ := fill(outline, s.uses, s.filled)
+	proof, _ := fill(outline, s.uses, s.concurrent, s.filled)
 	var left []Hole
 	for _, h := range holes {
 		if _, ok := s.filled[h.Name]; !ok {
@@ -252,6 +258,7 @@ func (f filling) String() string {
 }
 
 type search struct {
+	concurrent    bool // other goroutines see what the function does
 	outline, uses string
 	check         func(int, string) (string, bool)
 	deadline      time.Time
@@ -334,7 +341,7 @@ func (s *search) accepted(worker int, names []string, attempt map[string]filling
 			s.late(attempt)
 			return nil
 		}
-		text, spans := fill(s.outline, s.uses, attempt)
+		text, spans := fill(s.outline, s.uses, s.concurrent, attempt)
 		text, spans = skip(text, spans, attempt)
 		out, done := s.check(worker, text)
 		if !done {
@@ -458,7 +465,7 @@ func (s *search) settle() {
 		if time.Now().After(s.deadline) {
 			return
 		}
-		text, spans := fill(s.outline, s.uses, s.filled)
+		text, spans := fill(s.outline, s.uses, s.concurrent, s.filled)
 		out, done := s.check(0, text)
 		refused, ok := refusals(out, text, spans)
 		if !done || !ok || len(refused) == 0 {
@@ -546,7 +553,7 @@ type span struct {
 	start, end int
 }
 
-func fill(outline, uses string, fillings map[string]filling) (string, []span) {
+func fill(outline, uses string, concurrent bool, fillings map[string]filling) (string, []span) {
 	var out strings.Builder
 	var spans []span
 	last := 0
@@ -564,7 +571,7 @@ func fill(outline, uses string, fillings map[string]filling) (string, []span) {
 		out.WriteString(term)
 	}
 	out.WriteString(outline[last:])
-	head := importing(out.String(), uses) + "\n"
+	head := importing(out.String(), uses, concurrent) + "\n"
 	for i := range spans {
 		spans[i].start += len(head)
 		spans[i].end += len(head)

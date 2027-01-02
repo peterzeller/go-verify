@@ -11,6 +11,7 @@ pub mod Goroutine
 pub mod Schedule
 pub mod Together
 pub mod Link
+pub mod LockSteps
 pub mod Locks
 pub mod Steps
 pub mod Fields

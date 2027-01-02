@@ -43,6 +43,7 @@ type place struct {
 	facts []string          // what is known, for the search
 	valid string            // proves W.Valid of the world, or ""
 	safe  string            // the kind of the holes for safety, or empty for safe
+	sync  synced
 }
 
 // Hole is what an outline leaves open: a kind, such as ensures, and the facts
@@ -60,17 +61,22 @@ type position struct{ slice, count, name string }
 type after func(end string, at place) string
 
 type outline struct {
-	defs   *definitions
-	holes  map[string]int
-	open   []Hole
-	names  map[string]int
-	paths  int
-	steps  int
-	calls  int
-	loops  int               // outer loops
-	part   bool              // inside the proof of a named loop
-	proved map[string]string // the statements of the named loops
-	parts  strings.Builder   // their proofs
+	defs  *definitions
+	holes map[string]int
+	open  []Hole
+	names map[string]int
+	paths int
+	steps int
+	calls int
+	loops int  // outer loops
+	part  bool // inside the proof of a named loop
+	// For a function that other goroutines can see: the places of the callees
+	// in deps, and how many there are before the mutexes
+	program *ir.Program
+	meets   map[string]int
+	busy    int
+	proved  map[string]string // the statements of the named loops
+	parts   strings.Builder   // their proofs
 }
 
 // A proof for more paths or commands than this is easier to read with lemmas
@@ -83,12 +89,12 @@ const (
 // Outline starts a user's proof file for the program with the given key.
 func Outline(p *ir.Program, key string) string {
 	proof, _, defs := outlined(p)
-	return importing(proof, defs.generated(key)) + "\n" + proof
+	return importing(proof, defs.generated(key), guard.Ptr(p).Concurrent) + "\n" + proof
 }
 
 func outlined(p *ir.Program) (string, []Hole, *definitions) {
 	_, defs := module(p)
-	o := &outline{defs: defs, holes: map[string]int{}, names: map[string]int{}, proved: map[string]string{}, calls: len(guard.Ptr(p).Helpers)}
+	o := &outline{defs: defs, holes: map[string]int{}, names: map[string]int{}, proved: map[string]string{}, calls: len(guard.Ptr(p).Helpers), program: p, meets: map[string]int{}}
 	for _, l := range defs.loops {
 		if l.outer {
 			o.loops++
@@ -107,6 +113,19 @@ func outlined(p *ir.Program) (string, []Hole, *definitions) {
 	known := start.facts
 	if !o.trivial("spec_pre") {
 		start.learn("requires")
+	}
+	if p.Concurrent {
+		for id, c := range p.Helpers {
+			if !c.Concurrent && calls(p.Body, id) {
+				o.busy++
+			}
+			o.meets[strconv.Itoa(id)] = o.busy
+			if c.Concurrent || slices.Contains(started(p.Body), id) {
+				o.busy++
+			}
+		}
+		start.sync.on = true
+		o.learnSync(o.body("spec_pre"), "requires", &start)
 	}
 	goal := o.command(defs.bodies["body"], start, func(end string, at place) string { return o.hole("unreachable", at) })
 	defined := o.defined(defs.bodies["spec_pre"], place{facts: known}, "defined")
@@ -143,7 +162,7 @@ func (o *outline) hole(kind string, at place) string {
 	if n := o.holes[kind]; n > 1 {
 		name += strconv.Itoa(n)
 	}
-	o.open = append(o.open, Hole{name, kind, slices.Clone(at.facts), ""})
+	o.open = append(o.open, Hole{name, kind, append(slices.Clone(at.facts), o.frozenKeys(kind, at)...), ""})
 	return "?" + name
 }
 
@@ -428,6 +447,11 @@ func (o *outline) says(f term, at place, kind string) string {
 	if isTrivial(f) {
 		return "tt"
 	}
+	if f.head == "E.that" && at.sync.on {
+		if proof := o.knownFact(f.args[0], at); proof != "" {
+			return proof
+		}
+	}
 	switch f.head {
 	case "E.also":
 		return tuple(o.says(f.args[0], at, kind), o.says(f.args[1], at, kind))
@@ -580,6 +604,10 @@ func (o *outline) command(c term, at place, next after) string {
 		return o.command(rest, at, next)
 	case "C.call":
 		return o.call(c, at, next)
+	case "C.sync":
+		return o.sync(c.args[0], at, next)
+	case "C.act":
+		return o.act(c, at, next)
 	case "C.check":
 		_, e := open(c.args[1])
 		_, a := open(c.args[2])
@@ -598,6 +626,15 @@ func (o *outline) command(c term, at place, next after) string {
 			after := at
 			after.learn("can")
 			ensures = "λ back can.\n    " + indent(o.says(o.body("spec_post"), after, "ensures"), 4)
+		}
+		if o.program.Concurrent {
+			if !o.trivial("spec_post") {
+				after := at
+				after.learn("can")
+				after.set("result", o.value(e, at))
+				ensures = "λ back can.\n    " + indent(o.says(o.body("spec_post"), after, "ensures"), 4)
+			}
+			return join(o.ends(ensures, o.value(e, at), at), safe...)
 		}
 		return join("finishes "+o.holds("spec_gives", at)+" "+ensures, safe...)
 	case "C.append":
@@ -744,7 +781,12 @@ func (o *outline) call(c term, at place, next after) string {
 	v, rest := open(c.args[3])
 	safe := o.safety(e, at)
 	meets := "deps"
-	if o.calls > 1 {
+	if o.program.Concurrent {
+		meets = o.dep(o.meets[id])
+		if c, _ := strconv.Atoi(id); slices.Contains(started(o.program.Body), c) {
+			meets = o.dep(o.meets[id] - 1)
+		}
+	} else if o.calls > 1 {
 		meets += "." + id
 	}
 	limited, measure := c.args[1].head == "C.below", ""
@@ -771,6 +813,12 @@ func (o *outline) call(c term, at place, next after) string {
 	result, now, returned := o.fresh("r"), o.fresh("later"), o.fresh("returned")
 	at.set(v, result)
 	at.world, at.held, at.valid = now, "", returned+".valid"
+	if at.sync.on {
+		agrees := at.sync.agrees
+		at.moved(now, returned)
+		at.sync.growth[len(at.sync.growth)-1] = "(same_locks " + returned + ".frame.locks)"
+		at.sync.agrees = "(held_still " + returned + ".frame.held " + orSame(agrees) + ")"
+	}
 	at.learn(returned+".ensures", returned+".frame.heap", returned+".frame.own", returned+".frame.next", returned+".gains.full", returned+".gains.part",
 		returned+".gains.pos", returned+".gains.source", returned+".apart")
 	return join(fields("meets", meets, "lent", lent, "requires", requires,
@@ -947,6 +995,8 @@ var vocabulary = []struct{ module, names string }{
 	{"goverify.GV.Visit", "key_there listed not_nil visited visiting"},
 	{"goverify.GV.Collect", "collections or_comm"},
 	{"goverify.GV.Facts", "dec_enc eqb_nat"},
+	{"goverify.GV.Locks", "frozen_is"},
+	{"goverify.GV.LockSteps", "below_by can_wait held_still holds_last locked_more more not_in returned_last same_locks settled_less settled_more settled_none settled_still under_less under_more under_none under_still unlocked unlocked_last"},
 	{"goverify.GV.Interface", "it_holds"},
 	{"goverify.GV.Maps", "lookup"},
 	{"goverify.GV.Parts", "parts placed"},
@@ -960,7 +1010,7 @@ var vocabulary = []struct{ module, names string }{
 	{"goverify.GV.Sound", "Conditions Start valid_new"},
 	{"goverify.GV.Steps", "below computed continues finishes goes_on index loops places ranges reads reads_own stores"},
 	{"std.Bool", "Bool false true"},
-	{"std.Path", "ap refl"},
+	{"std.Path", "ap refl ◌∙◌"},
 	{"goverify.GV.World", "at_index Shares World bits_ext capacity len lit text_len to_int without word"},
 	{"Prim.Native.Nat", "min"},
 }
@@ -973,14 +1023,19 @@ func (d *definitions) generated(key string) string {
 	return strings.TrimSuffix(d.uses(), "\n") + "use goverify.Generated." + key + " as G\n"
 }
 
-func importing(proof, generated string) string {
+func importing(proof, generated string, concurrent bool) string {
 	used := map[string]bool{}
 	for _, id := range identifier.FindAllString(proof, -1) {
 		root, _, _ := strings.Cut(id, ".")
 		used[root] = true
 	}
 	used["computed"] = used["goes_on"] || used["continues"] || used["ranges"] || used["loops"]
+	used["◌∙◌"] = strings.Contains(proof, "∙")
 	out := ""
+	if concurrent {
+		used["Conditions"] = false
+		out = "from goverify.GV.Goroutine use Conditions\n"
+	}
 	for _, x := range vocabulary {
 		var names []string
 		for _, name := range strings.Fields(x.names) {

@@ -613,6 +613,10 @@ type definitions struct {
 	// parameters stay as they are.
 	values map[string]term
 	vars   []named
+	// mutexes are the declarations of the mutexes by their name in the module,
+	// owes the mutexes that a contract hands over or takes.
+	mutexes map[string]guarded
+	owes    map[string][]owed
 	// given are the interface contracts that the module takes as parameters,
 	// and contract is the one whose record is being printed.
 	given    *given

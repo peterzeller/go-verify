@@ -26,6 +26,21 @@ func mutexName(d *ir.MutexDecl) string {
 	return "mutex_" + strings.ReplaceAll(guard.Ptr(d).Name, ".", "'")
 }
 
+// guarded is what the outline of a proof has to know about a mutex: the terms
+// depend on the parameters p and the world now.
+type guarded struct {
+	holds, inv term
+	field      bool
+	keys       int
+	at         string // the slot of the mutex in the object
+}
+
+// owed is a mutex that a function returns with, or unlocks for its caller.
+type owed struct {
+	lock bool
+	at   term
+}
+
 // mutex defines a declaration once in each module.
 func (d *definitions) mutex(decl *ir.MutexDecl) string {
 	name := mutexName(decl)
@@ -56,8 +71,10 @@ func (d *definitions) mutex(decl *ir.MutexDecl) string {
 			frozen = lambda("l", app("◌||◌", app("W.same", place, atom("l")), app(flat(frozen), atom("l"))))
 		}
 	}
+	holds, inv := p.access(decl.Holds), p.fact(decl.Holds)
+	d.mutexes[name] = guarded{holds: holds, inv: inv, field: decl.IsField(), at: strconv.Itoa(max(decl.Field, 0)), keys: len(decl.Keys)}
 	define(d.out, name, name+"_params → C.Guard", lambda("p", atom("record {\n    holds = "+
-		flat(lambda("now", p.access(decl.Holds)))+";\n    inv = "+flat(lambda("now", p.fact(decl.Holds)))+
+		flat(lambda("now", holds))+";\n    inv = "+flat(lambda("now", inv))+
 		";\n    constant = "+flat(frozen)+" }")))
 	rank := atom("9223372036854775807")
 	if decl.Rank != nil {
@@ -76,6 +93,8 @@ func (d *definitions) mutex(decl *ir.MutexDecl) string {
 		app("L.Known", atom("locks"), lock, atom(name+"_kind"), atom(name+"_mem"), at, app(name+"_rank", at))))
 	fmt.Fprintf(d.out, "pub %[1]s_stays : {known now : L.Mutexes} {a : %[2]s} → V.Grows known now → %[1]s_shared known a → %[1]s_shared now a\n"+
 		"%[1]s_stays {a = a} = L.stays %[1]s_mem (λ p. W.cons a (W.rest p)) %[1]s_rank\n\n", name, object)
+	fmt.Fprintf(d.out, "pub %[1]s_made : {locks : L.Mutexes} {a : %[2]s} {p : %[1]s_params} → W.cons a (W.rest p) ≡ p → L.Known locks (W.at a %[3]d) %[1]s_kind %[1]s_mem p (%[1]s_rank p) → %[1]s_shared locks a\n"+
+		"%[1]s_made {a = a} same_ h = P.made %[1]s_mem (λ p. W.cons a (W.rest p)) %[1]s_rank h same_\n\n", name, object, decl.Field)
 	return name
 }
 
@@ -145,13 +164,16 @@ func (p printer) frozen(x ir.FrozenField) term {
 // duty adds to a contract which mutexes the function has to unlock.
 func duty(b *strings.Builder, defs *definitions, p *ir.Contract, name, args string) {
 	fresh := 0
+	var owes []owed
 	at := func(m ir.Mutex, post bool) term {
 		q := printer{inputs: p, fresh: &fresh, defs: defs, post: post}
 		place := m.Place()
 		if ir.DependsOnMemory(place.Root) {
 			unsupported("held with a pointer that is stored in memory")
 		}
-		return app("W.same", atom("l"), app("W.at", q.result(place.Root), atom(strconv.Itoa(place.Field))))
+		l := app("W.at", q.result(place.Root), atom(strconv.Itoa(place.Field)))
+		owes = append(owes, owed{post, l})
+		return app("W.same", atom("l"), l)
 	}
 	before, after := ir.HeldIn(p.Pre), ir.HeldIn(p.Post)
 	debts := atom("L.keeps_debts")
@@ -165,6 +187,7 @@ func duty(b *strings.Builder, defs *definitions, p *ir.Contract, name, args stri
 		}
 		debts = lambda("now args result before l", out)
 	}
+	defs.owes[name] = owes
 	define(b, name+"_duty", "C.Duty "+args+" "+flat(defs.resultType(p)), atom("record { base = "+name+"; debts = "+flat(debts)+" }"))
 }
 

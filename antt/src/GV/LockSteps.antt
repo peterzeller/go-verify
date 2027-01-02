@@ -1,0 +1,179 @@
+-- The routine steps of a proof about mutexes. A proof describes the mutexes
+-- that the function holds by a term such as `same m a || w.held m`, and shows
+-- at each step that the world agrees with it.
+from Prim.Native.Nat use ℕ, ◌<◌
+from goverify.GV.Facts use same_loc, same_refl
+from goverify.GV.Locks use Known, Mutexes, Settled, Under, Waits, frozen, frozen_is, undone
+from goverify.GV.Vc use Grows
+from goverify.GV.World use Loc, Lock, Mem, same
+from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
+from std.Option use some, some_inj
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ── Shared mutexes stay shared
+
+pub more : {a b c : Mutexes} → Grows a b → Grows b c → Grows a c
+more f g l i e = g l i (f l i e)
+
+pub same_locks : {a b : Mutexes} → b ≡ a → Grows a b
+same_locks e l i h = ap (λ f. f l) e ∙ h
+
+-- A mutex that gets its arguments from itself, when it is shared with `p`
+pub made : {P : Type 0} (m : Mem P) (make : P → P) (rank : P → ℕ) {k : ℕ} {l : Loc}
+      {locks : Mutexes} {p : P}
+    → Known locks l k m p (rank p)
+    → make p ≡ p
+    → Known locks l k m (make (frozen m locks l)) (rank (make (frozen m locks l)))
+made m make rank {k} {l} {locks} {p} h e =
+    subst (λ q. Known locks l k m (make q) (rank (make q)))
+      (sym (frozen_is h))
+      (subst (λ q. Known locks l k m q (rank q)) (sym e) h)
+
+-- ── The mutexes that the function holds
+
+abbrev pub Held_ : Type 0
+Held_ = Loc → Bool
+
+pub locked_more : {now w : Held_} {h : Held_} {a : Loc}
+    → ((m : Loc) → now m ≡ same m a || w m)
+    → ((m : Loc) → w m ≡ h m)
+    → (m : Loc) → now m ≡ same m a || h m
+locked_more {a = a} step before m = step m ∙ ap (λ b. same m a || b) (before m)
+
+-- After Unlock of the mutex that it locked last
+pub unlocked_last : {now w h : Held_} {a : Loc}
+    → now ≡ (λ m. not (same m a) && w m)
+    → ((m : Loc) → w m ≡ same m a || h m)
+    → h a ≡ false
+    → (m : Loc) → now m ≡ h m
+unlocked_last {h = h} {a = a} step before free m =
+    ap (λ f. f m) step ∙ ap (λ b. not (same m a) && b) (before m) ∙ undone h free m
+
+-- The same after a callee unlocked it
+pub returned_last : {now w h : Held_} {a : Loc}
+    → ((m : Loc) → now m ≡ not (same m a) && w m)
+    → ((m : Loc) → w m ≡ same m a || h m)
+    → h a ≡ false
+    → (m : Loc) → now m ≡ h m
+returned_last {h = h} {a = a} step before free m =
+    step m ∙ ap (λ b. not (same m a) && b) (before m) ∙ undone h free m
+
+-- After Unlock of another one
+pub unlocked : {now w h : Held_} {a : Loc}
+    → now ≡ (λ m. not (same m a) && w m)
+    → ((m : Loc) → w m ≡ h m)
+    → (m : Loc) → now m ≡ not (same m a) && h m
+unlocked {a = a} step before m =
+    ap (λ f. f m) step ∙ ap (λ b. not (same m a) && b) (before m)
+
+-- Other steps leave the mutexes of this goroutine alone.
+pub held_still : {now w h : Held_}
+    → now ≡ w
+    → ((m : Loc) → w m ≡ h m)
+    → (m : Loc) → now m ≡ h m
+held_still step before m = ap (λ f. f m) step ∙ before m
+
+pub holds_last : {w h : Held_} {a : Loc} → ((m : Loc) → w m ≡ same m a || h m) → w a ≡ true
+holds_last {h = h} {a = a} held = held a ∙ ap (λ b. b || h a) (same_refl a)
+
+-- ── For which mutexes it can wait
+
+pub settled_still : {h : Held_} {known now : Mutexes}
+    → Grows known now
+    → Settled h known
+    → Settled h now
+settled_still grows s m e later g = sym (s m e _ grows) ∙ s m e later (more grows g)
+
+pub settled_more : {h : Held_} {locks : Mutexes} {a : Loc} {i : Lock}
+    → locks a ≡ some i
+    → Settled h locks
+    → Settled (λ m. same m a || h m) locks
+settled_more {h} {locks} {a} {i} known s m e now grows = go (same m a) refl
+  where
+    go : (b : Bool) → same m a ≡ b → locks m ≡ now m
+    go false n = s m (sym (ap (λ b. b || h m) n) ∙ e) now grows
+    go true y =
+        subst (λ x. locks x ≡ now x) (sym (same_loc m a y)) (known ∙ sym (grows a i known))
+
+-- The function knows `l` since `known`.
+pub under_still : {h : Held_} {known now : Mutexes} {l : Loc} {i : Lock}
+    → known l ≡ some i
+    → Grows known now
+    → Settled h known
+    → Under h known l
+    → Under h now l
+under_still {l = l} here grows s low j e m k held there =
+    low j (here ∙ sym (grows l _ here) ∙ e) m k held (s m held _ grows ∙ there)
+
+pub under_more : {h : Held_} {locks : Mutexes} {l a : Loc} {i j : Lock}
+    → locks l ≡ some i
+    → locks a ≡ some j
+    → i.rank < j.rank
+    → Under h locks l
+    → Under (λ m. same m a || h m) locks l
+under_more {h} {locks} {l} {a} {i} {j} here there less low i' e m j' held k = go (same m a) refl
+  where
+    go : (b : Bool) → same m a ≡ b → i'.rank < j'.rank
+    go false n = low i' e m j' (sym (ap (λ b. b || h m) n) ∙ held) k
+    go true y =
+        subst (λ (x : Lock). x.rank < j'.rank) (some_inj.0 (sym here ∙ e))
+          (subst (λ (x : Lock). i.rank < x.rank)
+            (some_inj.0 (sym there ∙ ap locks (sym (same_loc m a y)) ∙ k))
+            less)
+
+pub settled_less : {h : Held_} {locks : Mutexes} {a : Loc}
+    → Settled h locks
+    → Settled (λ m. not (same m a) && h m) locks
+settled_less {h} {a = a} s m e = s m (go (not (same m a)) e)
+  where
+    go : (b : Bool) → b && h m ≡ true → h m ≡ true
+    go true y = y
+    go false y = absurd cc
+
+pub under_less : {h : Held_} {locks : Mutexes} {l a : Loc}
+    → Under h locks l
+    → Under (λ m. not (same m a) && h m) locks l
+under_less {h} {a = a} low i e m j held = low i e m j (go (not (same m a)) held)
+  where
+    go : (b : Bool) → b && h m ≡ true → h m ≡ true
+    go true y = y
+    go false y = absurd cc
+
+pub under_none : {h : Held_} {locks : Mutexes} {l : Loc} → ((m : Loc) → h m ≡ false) → Under h locks l
+under_none none i e m j held k = let both : true ≡ false = sym held ∙ none m in absurd cc
+
+pub settled_none : {h : Held_} {locks : Mutexes} → ((m : Loc) → h m ≡ false) → Settled h locks
+settled_none none m held now grows = let both : true ≡ false = sym held ∙ none m in absurd cc
+
+-- It is Vc.Below for a world with the mutexes `now`.
+pub below_by : {now h : Held_} {locks : Mutexes} {l : Loc} {i : Lock}
+    → ((m : Loc) → now m ≡ h m)
+    → locks l ≡ some i
+    → Under h locks l
+    → (m : Loc) (j : Lock)
+    → now m ≡ true
+    → locks m ≡ some j
+    → i.rank < j.rank
+below_by held known low m j e k = low _ known m j (sym (held m) ∙ e) k
+
+-- A callee can wait for `l` as well.
+pub can_wait : {now h : Held_} {locks : Mutexes} {l : Loc}
+    → ((m : Loc) → now m ≡ h m)
+    → Settled h locks
+    → Under h locks l
+    → Waits now locks l
+can_wait held s low = record {
+  under = λ i e m j b k. low i e m j (sym (held m) ∙ b) k;
+  settled = λ m b. s m (sym (held m) ∙ b);
+}
+
+-- The function doesn't hold a mutex for which it can wait.
+pub not_in : {h : Held_} {locks : Mutexes} {l : Loc} {i : Lock}
+    → locks l ≡ some i
+    → Under h locks l
+    → h l ≡ false
+not_in {h} {locks} {l} known low = go (h l) refl
+  where
+    go : (b : Bool) → h l ≡ b → h l ≡ false
+    go false e = e
+    go true e = absurd (omega (low _ known l _ e known))

@@ -1,9 +1,29 @@
--- Unfinished proof b2252eb63b2c: go-verify prove replaces it until you edit it.
+-- Unfinished proof 97e0e34e370a: go-verify prove replaces it until you edit it.
 -- antt info FILE:LINE:COLUMN shows what a hole asks for.
-from goverify.GV.Sound use Conditions
+from goverify.GV.Auto use routine
+from goverify.GV.Goroutine use Conditions
+from goverify.GV.LockSteps use held_still
+from goverify.GV.Proof use can_read, nothing, reads_old, writes_old
 use goverify.Generated.examples_mutexes_account_New as G
+from std.Path use refl
 
 pub conditions : Conditions G.program
-conditions w q args o start deps =
-    (tt, λ requires.
-      ?rest)
+conditions w q args o start deps = (tt,
+    λ requires. (refl, (grind routine,
+      record {
+        guards = deps.0;
+        full = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start);
+        apart = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start);
+        keeps = λ v agrees. record {
+          region = λ _. refl;
+          inv = (grind only (routine, agrees.full, agrees.heap),
+              grind only (routine, agrees.full, agrees.heap));
+        };
+        then = λ now later known. record {
+          owned = λ _ _. nothing;
+          ensures = λ back can. (refl, (G.mutex_Account'mu_made refl known, ?ensures4));
+          pays = held_still later.held λ _. refl;
+        };
+      })))

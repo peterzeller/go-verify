@@ -1,12 +1,301 @@
--- Unfinished proof 22b4315338a3: go-verify prove replaces it until you edit it.
--- antt info FILE:LINE:COLUMN shows what a hole asks for.
-from goverify.GV.Sound use Conditions
+from goverify.GV.Auto use arrays, machine, routine
+from goverify.GV.Goroutine use Conditions
+from goverify.GV.LockSteps use
+    below_by, holds_last, locked_more, more, not_in, under_more, under_still, unlocked_last
+from goverify.GV.Proof use nothing
+from goverify.GV.World use len, text_len, to_int
+from goverify.GV.Wrap use wrap
 use goverify.Generated.examples_mutexes_account_Transfer as G
+from std.Path use refl
 
 pub conditions : Conditions G.program
-conditions w q args o start deps =
-    ((tt, λ given. (tt, λ given2. (tt, λ given3. (tt, λ given4. ((?defined4, (?defined3, (?defined2, (?defined, tt)))), λ _. (tt, λ _. (tt, λ _. (tt, λ _. (tt, λ _. tt))))))))), λ requires.
-      (?safe, (?safe2, (?safe3, (?safe4, record {
-        then = λ yes. ?rest;
-        otherwise = λ no. ?rest2;
+conditions w q args o start deps = ((tt,
+      λ _.
+        (tt, λ _. (tt, λ _. (tt, λ _. (tt, λ _. (tt, λ _. (tt, λ _. (tt, λ _. (tt, λ _. tt))))))))),
+    λ requires. (grind only (routine, requires), (grind only (routine, requires),
+      (grind only (routine, requires), (grind only (routine, requires),
+      record {
+        then = λ yes. (requires.1.1.1.1.1.1.1.1.0,
+            record {
+              guards = deps.0;
+              rank = _;
+              shared = requires.1.1.1.0;
+              order = below_by (λ _. refl) requires.1.1.1.0 requires.1.1.1.1.1.1.1.1.1.under;
+              then = λ now locked. (requires.1.1.1.1.1.1.0,
+                  record {
+                    guards = deps.0;
+                    rank = _;
+                    shared = G.mutex_Account'mu_stays locked.locks requires.1.0;
+                    order =
+                        below_by locked.held (G.mutex_Account'mu_stays locked.locks requires.1.0) (
+                          under_more (locked.locks _ _ requires.1.0)
+                            (locked.locks _ _ requires.1.1.1.0) (omega wrap)
+                            (under_still requires.1.0 locked.locks requires.1.1.1.1.1.1.1.0.settled
+                              requires.1.1.1.1.1.1.1.0.under));
+                    then = λ now2 locked2. (grind only (routine, locked2.inv),
+                        (grind only (routine, locked.inv, locked2.inv, locked2.own),
+                        record {
+                          then = λ yes2. (requires.1.1.1.1.1.1.0,
+                              record {
+                                guards = deps.0;
+                                rank = _;
+                                shared =
+                                    G.mutex_Account'mu_stays (more locked.locks locked2.locks)
+                                      requires.1.0;
+                                held = holds_last (locked_more locked2.held locked.held);
+                                full = locked2.full;
+                                keeps = λ v agrees. record {
+                                  region = λ _. refl;
+                                  inv = (grind only (routine, requires, agrees.full),
+                                      grind only (routine, locked2.inv, agrees.heap));
+                                };
+                                then = λ now3 later. (requires.1.1.1.1.1.1.1.1.0,
+                                    record {
+                                      guards = deps.0;
+                                      rank = _;
+                                      shared =
+                                          G.mutex_Account'mu_stays
+                                            (more locked.locks (more locked2.locks later.locks))
+                                            requires.1.1.1.0;
+                                      held = holds_last (
+                                          unlocked_last later.held
+                                            (locked_more locked2.held locked.held)
+                                            (grind only (routine, requires)));
+                                      full =
+                                          unfold machine len text_len to_int arrays in
+                                          grind_qf only
+                                            (locked.full, locked2.own, locked2.before, later.own);
+                                      keeps = λ v2 agrees2. record {
+                                        region = λ _. refl;
+                                        inv = (grind only (routine, requires, agrees2.full),
+                                            grind only (routine, locked.inv, locked2.own,
+                                              locked2.before, locked2.heap, later.heap,
+                                              agrees2.heap));
+                                      };
+                                      then = λ now4 later2. record {
+                                        owned = λ _ _. nothing;
+                                        ensures = λ _ _. tt;
+                                        pays =
+                                            unlocked_last later2.held
+                                              (unlocked_last later.held
+                                                (locked_more locked2.held locked.held)
+                                                (grind only (routine, requires)))
+                                              (not_in requires.1.1.1.0
+                                                requires.1.1.1.1.1.1.1.1.1.under);
+                                      };
+                                    });
+                              });
+                          otherwise = λ no2. (grind only (routine, requires),
+                              (grind only (routine, locked2.inv),
+                              record {
+                                owned = grind only (routine, locked2.inv, locked2.full);
+                                then = (grind only (routine, requires),
+                                    (grind only (routine, locked.inv, locked2.inv, locked2.own),
+                                    record {
+                                      owned = grind only (routine, locked.inv, locked.full,
+                                          locked2.full, locked2.own);
+                                      then = (requires.1.1.1.1.1.1.0,
+                                          record {
+                                            guards = deps.0;
+                                            rank = _;
+                                            shared =
+                                                G.mutex_Account'mu_stays
+                                                  (more locked.locks locked2.locks) requires.1.0;
+                                            held =
+                                                holds_last (locked_more locked2.held locked.held);
+                                            full = locked2.full;
+                                            keeps = λ v3 agrees3. record {
+                                              region = λ _. refl;
+                                              inv = (grind only (routine, requires, agrees3.full),
+                                                  grind only
+                                                    (routine, requires, no2, agrees3.heap));
+                                            };
+                                            then = λ now5 later3. (requires.1.1.1.1.1.1.1.1.0,
+                                                record {
+                                                  guards = deps.0;
+                                                  rank = _;
+                                                  shared =
+                                                      G.mutex_Account'mu_stays
+                                                        (more locked.locks
+                                                          (more locked2.locks later3.locks))
+                                                        requires.1.1.1.0;
+                                                  held = holds_last (
+                                                      unlocked_last later3.held
+                                                        (locked_more locked2.held locked.held)
+                                                        (grind only (routine, requires, yes, no2)));
+                                                  full =
+                                                      unfold machine len text_len to_int arrays in
+                                                      grind_qf only (locked.full, locked2.own,
+                                                        locked2.before, later3.own);
+                                                  keeps = λ v4 agrees4. record {
+                                                    region = λ _. refl;
+                                                    inv =
+                                                        (grind only
+                                                            (routine, requires, agrees4.full),
+                                                          grind only (routine, requires, locked.inv,
+                                                            locked2.own, locked2.heap, no2,
+                                                            later3.heap, agrees4.heap));
+                                                  };
+                                                  then = λ now6 later4. record {
+                                                    owned = λ _ _. nothing;
+                                                    ensures = λ _ _. tt;
+                                                    pays =
+                                                        unlocked_last later4.held
+                                                          (unlocked_last later3.held
+                                                            (locked_more locked2.held locked.held)
+                                                            (grind only
+                                                            (routine, requires, yes, no2)))
+                                                          (not_in requires.1.1.1.0
+                                                            requires.1.1.1.1.1.1.1.1.1.under);
+                                                  };
+                                                });
+                                          });
+                                    }));
+                              }));
+                        }));
+                  });
+            });
+        otherwise = λ no. (requires.1.1.1.1.1.1.0,
+            record {
+              guards = deps.0;
+              rank = _;
+              shared = requires.1.0;
+              order = below_by (λ _. refl) requires.1.0 requires.1.1.1.1.1.1.1.0.under;
+              then = λ now7 locked3. (requires.1.1.1.1.1.1.1.1.0,
+                  record {
+                    guards = deps.0;
+                    rank = _;
+                    shared = G.mutex_Account'mu_stays locked3.locks requires.1.1.1.0;
+                    order =
+                        below_by locked3.held
+                          (G.mutex_Account'mu_stays locked3.locks requires.1.1.1.0)
+                          (under_more (locked3.locks _ _ requires.1.1.1.0)
+                            (locked3.locks _ _ requires.1.0) (grind only (wrap, requires, no))
+                            (under_still requires.1.1.1.0 locked3.locks
+                              requires.1.1.1.1.1.1.1.1.1.settled requires.1.1.1.1.1.1.1.1.1.under));
+                    then = λ now8 locked4.
+                        (grind only (routine, locked3.inv, locked4.inv, locked4.own),
+                          (grind only (routine, locked4.inv),
+                          record {
+                            then = λ yes3. (requires.1.1.1.1.1.1.1.1.0,
+                                record {
+                                  guards = deps.0;
+                                  rank = _;
+                                  shared =
+                                      G.mutex_Account'mu_stays (more locked3.locks locked4.locks)
+                                        requires.1.1.1.0;
+                                  held = holds_last (locked_more locked4.held locked3.held);
+                                  full = locked4.full;
+                                  keeps = λ v5 agrees5. record {
+                                    region = λ _. refl;
+                                    inv = (grind only (routine, requires, agrees5.full),
+                                        grind only (routine, locked4.inv, agrees5.heap));
+                                  };
+                                  then = λ now9 later5. (requires.1.1.1.1.1.1.0,
+                                      record {
+                                        guards = deps.0;
+                                        rank = _;
+                                        shared =
+                                            G.mutex_Account'mu_stays
+                                              (more locked3.locks (more locked4.locks later5.locks))
+                                              requires.1.0;
+                                        held = holds_last (
+                                            unlocked_last later5.held
+                                              (locked_more locked4.held locked3.held)
+                                              (grind only (routine, requires)));
+                                        full =
+                                            unfold machine len text_len to_int arrays in
+                                            grind_qf only (locked3.full, locked4.own,
+                                              locked4.before, later5.own);
+                                        keeps = λ v6 agrees6. record {
+                                          region = λ _. refl;
+                                          inv = (grind only (routine, requires, agrees6.full),
+                                              grind only (routine, locked3.inv, locked4.own,
+                                                locked4.before, locked4.heap, later5.heap,
+                                                agrees6.heap));
+                                        };
+                                        then = λ now10 later6. record {
+                                          owned = λ _ _. nothing;
+                                          ensures = λ _ _. tt;
+                                          pays =
+                                              unlocked_last later6.held
+                                                (unlocked_last later5.held
+                                                  (locked_more locked4.held locked3.held)
+                                                  (grind only (routine, requires)))
+                                                (not_in requires.1.0
+                                                  requires.1.1.1.1.1.1.1.0.under);
+                                        };
+                                      });
+                                });
+                            otherwise = λ no3. (grind only (routine, requires),
+                                (grind only (routine, locked3.inv, locked4.inv, locked4.own),
+                                record {
+                                  owned = grind only (routine, locked3.inv, locked3.full,
+                                      locked4.full, locked4.own);
+                                  then = (grind only (routine, requires),
+                                      (grind only (routine, locked4.inv),
+                                      record {
+                                        owned = grind only (routine, locked4.inv, locked4.full);
+                                        then = (requires.1.1.1.1.1.1.1.1.0,
+                                            record {
+                                              guards = deps.0;
+                                              rank = _;
+                                              shared =
+                                                  G.mutex_Account'mu_stays
+                                                    (more locked3.locks locked4.locks)
+                                                    requires.1.1.1.0;
+                                              held =
+                                                  holds_last
+                                                    (locked_more locked4.held locked3.held);
+                                              full = locked4.full;
+                                              keeps = λ v7 agrees7. record {
+                                                region = λ _. refl;
+                                                inv = (grind only (routine, requires, agrees7.full),
+                                                    grind only (routine, requires, locked4.inv, no3,
+                                                      agrees7.heap));
+                                              };
+                                              then = λ now11 later7. (requires.1.1.1.1.1.1.0,
+                                                  record {
+                                                    guards = deps.0;
+                                                    rank = _;
+                                                    shared =
+                                                        G.mutex_Account'mu_stays
+                                                          (more locked3.locks
+                                                            (more locked4.locks later7.locks))
+                                                          requires.1.0;
+                                                    held = holds_last (
+                                                        unlocked_last later7.held
+                                                          (locked_more locked4.held locked3.held)
+                                                          (grind only (routine, requires)));
+                                                    full =
+                                                        unfold machine len text_len to_int arrays in
+                                                        grind_qf only (locked3.full, locked4.own,
+                                                          locked4.before, later7.own);
+                                                    keeps = λ v8 agrees8. record {
+                                                      region = λ _. refl;
+                                                      inv =
+                                                          (grind only
+                                                            (routine, requires, agrees8.full),
+                                                            grind only (routine, requires,
+                                                            locked3.inv, locked4.own, no3,
+                                                            later7.heap, agrees8.heap));
+                                                    };
+                                                    then = λ now12 later8. record {
+                                                      owned = λ _ _. nothing;
+                                                      ensures = λ _ _. tt;
+                                                      pays =
+                                                          unlocked_last later8.held
+                                                            (unlocked_last later7.held
+                                                            (locked_more locked4.held locked3.held)
+                                                            (grind only (routine, requires)))
+                                                            (not_in requires.1.0
+                                                            requires.1.1.1.1.1.1.1.0.under);
+                                                    };
+                                                  });
+                                            });
+                                      }));
+                                }));
+                          }));
+                  });
+            });
       })))))
