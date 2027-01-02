@@ -1,0 +1,130 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Facts use other_dict
+from goverify.GV.Goroutine use Conditions
+from goverify.GV.LockSteps use below_by, holds_last, not_in, unlocked_last
+from goverify.GV.Proof use nothing
+from goverify.GV.World use Full, Loc, World, at, dict_at, dict_region, mul, ref_region
+use goverify.Generated.examples_mutexes_cache_Square as G
+use goverify.Lemmas.Squares as C
+use native.Bool as N
+from std.Bool use false, true, ◌||◌
+from std.Path use refl, subst, sym, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. (tt, λ _. (tt, λ _. (tt, λ _. (tt, λ _. tt))))),
+    λ requires. (requires.1.1.1.1.0,
+      record {
+        guards = deps.0;
+        rank = _;
+        shared = requires.1.1.1.0;
+        order = below_by (λ _. refl) requires.1.1.1.0 requires.1.1.1.1.1.under;
+        then = λ now locked.
+            let p = args.cache'addr' in
+            let live : p.nil ≡ false = requires.1.0 in
+            let made : (C.map now p).nil ≡ false = locked.inv.1.0.1.0 in
+            let other : N.eqb p.id (C.map now p).id ≡ false =
+              other_dict p (C.map now p) live made locked.inv.1.1.2 in
+            let squares : C.Squared (C.listing now p) =
+              C.squared (C.listing now p) λ i i<n. (locked.inv.1.0.1.1.1 i i<n).1 in
+            let after : World = C.put now p args.n (mul args.n args.n) in
+            let still : C.map after p ≡ C.map now p =
+              C.same_map now p args.n (mul args.n args.n) other in
+            (grind only (routine, requires, locked.inv, locked.full),
+              (grind only (routine, requires, locked.inv, locked.full),
+              (grind only (routine, requires, locked.inv, locked.full),
+              (grind only (routine, requires, locked.inv, locked.full),
+              record {
+                then = λ yes. (requires.1.1.1.1.0,
+                    record {
+                      guards = deps.0;
+                      rank = _;
+                      shared = locked.locks _ _ requires.1.1.1.0;
+                      held = holds_last locked.held;
+                      full = grind only (routine, requires, locked.inv, locked.full, yes);
+                      keeps = λ v agrees. record {
+                        region = grind routine;
+                        inv =
+                            ((grind only
+                                  (routine, requires, locked.inv, yes, agrees.full, agrees.heap),
+                                tt),
+                              ((grind only
+                                  (routine, requires, locked.inv, yes, agrees.full, agrees.heap),
+                                (grind only
+                                  (routine, requires, locked.inv, yes, agrees.full, agrees.heap),
+                                (grind only
+                                  (routine, requires, locked.inv, yes, agrees.full, agrees.heap),
+                                λ i i<n.
+                                  (grind only (routine, requires, locked.inv, yes, agrees.full,
+                                      agrees.heap, i<n),
+                                    C.seen_by {v = v} {now = now} {p = p} squares
+                                      (agrees.heap (at p 0)
+                                        (grind only (routine, requires, locked.inv)))
+                                      (agrees.heap (dict_at (C.map now p))
+                                        (grind only (routine, requires, locked.inv)))
+                                      i i<n)))),
+                              grind only
+                                (routine, requires, locked.inv, yes, agrees.full, agrees.heap)));
+                      };
+                      then = λ now2 later. record {
+                        owned = λ _ _. nothing;
+                        ensures = λ back can. squares args.n yes;
+                        pays =
+                            unlocked_last later.held locked.held
+                              (not_in requires.1.1.1.0 requires.1.1.1.1.1.under);
+                      };
+                    });
+                otherwise = λ no. (grind only (routine, requires, locked.inv, locked.full, no),
+                    (grind only (routine, requires, locked.inv, locked.full, no),
+                    (grind only (routine, requires, locked.inv, locked.full, no),
+                    record {
+                      owned = grind only (routine, requires, locked.inv, locked.full, no);
+                      then = (requires.1.1.1.1.0,
+                          record {
+                            guards = deps.0;
+                            rank = _;
+                            shared = locked.locks _ _ requires.1.1.1.0;
+                            held = holds_last locked.held;
+                            full =
+                                subst
+                                  (λ d.
+                                    (x : Loc)
+                                    → ref_region p x || dict_region d x ≡ true
+                                    → Full now x)
+                                  (sym still) locked.full;
+                            keeps = λ v2 agrees2. record {
+                              region = grind routine;
+                              inv =
+                                  ((grind only (routine, requires, locked.inv, no, agrees2.full,
+                                        agrees2.heap),
+                                      tt),
+                                    ((grind only (routine, requires, locked.inv, no, agrees2.full,
+                                        agrees2.heap),
+                                      (C.still_made {v = v2} {after = after} {now = now} {p = p}
+                                        still
+                                        (agrees2.heap (at p 0) (grind only (routine, requires)))
+                                        made,
+                                      (grind only (routine, requires, locked.inv, no, agrees2.full,
+                                        agrees2.heap),
+                                      λ i2 i2<n.
+                                        (grind only (routine, requires, locked.inv, no,
+                                            agrees2.full, agrees2.heap, i2<n),
+                                          C.after_store {v = v2} {now = now} {p = p} args.n made
+                                            other squares
+                                            (agrees2.heap (at p 0) (grind only (routine, requires)))
+                                            (agrees2.heap (dict_at (C.map after p))
+                                              (rw still (grind only (routine, made))))
+                                            i2 i2<n)))),
+                                    grind only (routine, requires, locked.inv, no, agrees2.full,
+                                      agrees2.heap)));
+                            };
+                            then = λ now3 later2. record {
+                              owned = λ _ _. nothing;
+                              ensures = λ _ _. refl;
+                              pays =
+                                  unlocked_last later2.held locked.held
+                                    (not_in requires.1.1.1.0 requires.1.1.1.1.1.under);
+                            };
+                          });
+                    })));
+              }))));
+      }))

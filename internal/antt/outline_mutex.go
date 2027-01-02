@@ -388,6 +388,9 @@ func (o *outline) sync(c term, at place, next after) string {
 	if last >= 0 && before.steps[last].lock && before.steps[last].at == k.at {
 		full = before.steps[last].full
 	}
+	if o.follows(name) {
+		full = "" // the function may have stored another pointer since
+	}
 	parts = append(parts, "held", o.orHole(o.holding(k.at, at), "held", at), "full", o.orHole(full, "full", at), "keeps", o.keeps(name, k.root, at))
 	at.moved(now, later)
 	if last >= 0 && before.steps[last].lock && before.steps[last].at == k.at {
@@ -401,11 +404,17 @@ func (o *outline) sync(c term, at place, next after) string {
 	return join(fields(append(parts, "then", "λ "+now+" "+later+". "+next("C.next", at))...), o.orHole(o.exists(k.root, at), "safe", at))
 }
 
+// follows reports whether the memory says what a mutex protects, such as the map
+// that a variable holds.
+func (o *outline) follows(name string) bool {
+	return slices.Contains(identifier.FindAllString(flat(o.defs.mutexes[name].holds), -1), "now")
+}
+
 // keeps proves the invariant of a mutex for everyone who locks it later.
 func (o *outline) keeps(name, root string, at place) string {
 	d := o.defs.mutexes[name]
 	region := "λ _. refl"
-	if slices.Contains(identifier.FindAllString(flat(d.holds), -1), "now") {
+	if o.follows(name) {
 		region = o.hole("region", at)
 	}
 	v, agrees := o.fresh("v"), o.fresh("agrees")

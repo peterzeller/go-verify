@@ -72,6 +72,11 @@ func (d *definitions) mutex(decl *ir.MutexDecl) string {
 		}
 	}
 	holds, inv := p.access(decl.Holds), p.fact(decl.Holds)
+	if holds.head != "A.writing" && holds.head != "A.none" {
+		// Several permissions never overlap, as in the contract of a function.
+		define(d.out, name+"_holds", name+"_params → W.World → A.Access", lambda("p now", holds))
+		inv = also(inv, that(app("A.Access.apart", app(name+"_holds", atom("p"), atom("now")))))
+	}
 	d.mutexes[name] = guarded{holds: holds, inv: inv, field: decl.IsField(), at: strconv.Itoa(max(decl.Field, 0)), keys: len(decl.Keys)}
 	define(d.out, name, name+"_params → C.Guard", lambda("p", atom("record {\n    holds = "+
 		flat(lambda("now", holds))+";\n    inv = "+flat(lambda("now", inv))+
@@ -112,7 +117,7 @@ func (p printer) sharedFact(m ir.Mutex) term {
 		if m.Decl.IsField() {
 			return also(exists(a), that(app(name+"_shared", p.locks(), a)))
 		}
-		args := p.values(m.Args, func(args []term) term { return pure(pack(args)) })
+		args := p.values(m.Args, func(args []term) term { return pack(args) })
 		return also(exists(a), p.need(args, func(args term) term {
 			return that(app("L.Known", p.locks(), app("W.at", a, atom("0")), atom(name+"_kind"), atom(name+"_mem"), args, app(name+"_rank", args)))
 		}))
@@ -265,7 +270,7 @@ func (m commands) locking(x ir.Locking) term {
 		var body term
 		switch {
 		case !d.IsField():
-			body = m.bind(m.values(x.Mutex.Args, func(args []term) term { return pure(pack(args)) }), finish)
+			body = m.bind(m.values(x.Mutex.Args, func(args []term) term { return pack(args) }), finish)
 		case x.Op == ir.ShareMutex:
 			st, _ := ir.StructOf(d.Struct)
 			var read func(i int, args []term) term

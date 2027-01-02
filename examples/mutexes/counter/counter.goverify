@@ -1,0 +1,21 @@
+package counter
+
+import "sync"
+
+contract Guards(x *int) for sync.Mutex { protects write(x) && x != nil }
+
+func Increase(mu *sync.Mutex, x *int) {
+    requires mu is Guards(x)
+    waits mu
+}
+
+func Twice() {}
+
+func Read(mu *sync.Mutex, x *int) int {
+    requires mu is Guards(x)
+    waits mu
+}
+
+func Start() {
+    func 1() { borrows write(&x) }
+}

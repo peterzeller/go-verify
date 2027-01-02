@@ -304,7 +304,8 @@ func (s *source) analyse(root *function) *locals {
 			}
 			if s.mutexMethod(x) != "" {
 				// The object with the mutex has to stay in one place.
-				if obj := variable(guard.As[*ast.SelectorExpr](ast.Unparen(x.Fun)).X); obj != nil {
+				at := guard.As[*ast.SelectorExpr](ast.Unparen(x.Fun)).X
+				if obj := variable(at); obj != nil && !ir.IsPointer(s.info.TypeOf(at)) {
 					c.address[obj] = true
 				}
 			}

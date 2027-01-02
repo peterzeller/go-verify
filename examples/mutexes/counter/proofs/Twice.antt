@@ -1,0 +1,6 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Goroutine use Conditions
+use goverify.Generated.examples_mutexes_counter_Twice as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt, λ requires. grind routine)

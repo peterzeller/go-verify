@@ -1,0 +1,150 @@
+-- A map that remembers squares, for examples/mutexes/cache
+from Prim.Native.Nat use ℕ, ◌<◌
+from goverify.GV.Collect use key_place, key_there, present_without
+from goverify.GV.Contents use keys
+from goverify.GV.Facts use dec_enc, same_other, same_refl
+from goverify.GV.Maps use
+    entries_kept, entries_new, entries_updated, found_first, found_later, found_without,
+    present_later
+from goverify.GV.World use
+    Bits, Dict, Pair, Ref, World, alloc, at, cells, count, dict_at, enc, entries, eq_bits, found,
+    lit, mem_bits, mem_dict, mul, new_dict, no_entry, nth, present, same, updated, without, write
+use native.Bool as N
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub W : Type 0
+W = Bits 64
+
+-- The map that `p` holds, and its entries
+abbrev pub map : World → Ref (Dict W W) → Dict W W
+map now p = (mem_dict {κ = W} {α = W}).dec (now.heap (at p 0))
+
+abbrev pub listing : World → Ref (Dict W W) → List (Pair W W)
+listing now p = entries mem_bits mem_bits now (map now p)
+
+abbrev pub value : W → List (Pair W W) → W
+value n c = found eq_bits (lit 0) n c
+
+-- Each entry is the square of its key.
+abbrev pub Squared : List (Pair W W) → Type 0
+Squared c = (n : W) → present eq_bits n c ≡ true → value n c ≡ mul n n
+
+-- The contract says the same about each place of the list.
+abbrev pub key : List (Pair W W) → ℕ → W
+key c i = nth (lit 0) (keys c) i
+
+pub squared : (c : List (Pair W W))
+    → ((i : ℕ) → i < count (keys c) → value (key c i) c ≡ mul (key c i) (key c i))
+    → Squared c
+squared c each n there =
+    let (i, i<n, is_n) = key_place eq_bits (lit 0) n c there in
+    subst (λ k. value k c ≡ mul k k) is_n (each i i<n)
+
+pub in_order : (c : List (Pair W W))
+    → Squared c
+    → (i : ℕ) → i < count (keys c)
+    → value (key c i) c ≡ mul (key c i) (key c i)
+in_order c all i h = all (key c i) (key_there eq_bits (lit 0) c i h)
+
+pub squared_put :
+    (k : W) (c : List (Pair W W)) → Squared c → Squared ((k, mul k k) ∷ without eq_bits k c)
+squared_put k c all n there = go (eq_bits.same k n) refl
+  where
+    new : List (Pair W W)
+    new = (k, mul k k) ∷ without eq_bits k c
+
+    go : (b : Bool) → eq_bits.same k n ≡ b → value n new ≡ mul n n
+    go true same =
+        subst (λ n. value n new ≡ mul n n) (eq_bits.sound k n same)
+          (found_first eq_bits (lit 0) k (mul k k) _)
+    go false other =
+        let old : present eq_bits n c ≡ true =
+          sym (present_later eq_bits k n (mul k k) _ other ∙ present_without eq_bits k n c other)
+          ∙ there in
+        found_later eq_bits (lit 0) k n (mul k k) _ other
+        ∙ found_without eq_bits (lit 0) k n c other
+        ∙ all n old
+
+-- Whoever sees the same variable and the same map sees the same entries.
+pub same_listing : (v now : World) (p : Ref (Dict W W))
+    → v.heap (at p 0) ≡ now.heap (at p 0)
+    → v.heap (dict_at (map now p)) ≡ now.heap (dict_at (map now p))
+    → listing v p ≡ listing now p
+same_listing v now p variable contents =
+    ap (λ x. entries mem_bits mem_bits v ((mem_dict {κ = W} {α = W}).dec x)) variable
+    ∙ entries_kept mem_bits mem_bits (map now p) contents
+
+-- `m[k] = x`
+abbrev pub put : World → Ref (Dict W W) → W → W → World
+put now p k x =
+    write now (dict_at (map now p)) (updated eq_bits mem_bits mem_bits now (map now p) k x)
+
+pub same_map : (now : World) (p : Ref (Dict W W)) (k x : W)
+    → N.eqb p.id (map now p).id ≡ false
+    → map (put now p k x) p ≡ map now p
+same_map now p k x other =
+    ap (mem_dict {κ = W} {α = W}).dec (simp (same_other (at p 0) (dict_at (map now p)) other))
+
+pub listing_put : (now : World) (p : Ref (Dict W W)) (k x : W)
+    → N.eqb p.id (map now p).id ≡ false
+    → (map now p).nil ≡ false
+    → listing (put now p k x) p ≡ (k, x) ∷ without eq_bits k (listing now p)
+listing_put now p k x other made =
+    ap (entries mem_bits mem_bits (put now p k x)) (same_map now p k x other)
+    ∙ entries_updated eq_bits mem_bits mem_bits now (map now p) k x made
+
+-- `m = make(map[int]int)`
+abbrev pub created : World → Ref (Dict W W) → World
+created w p =
+    write (alloc w (cells [ no_entry ])) (at p 0)
+      (enc (mem_dict {κ = W} {α = W}) (new_dict W W w.next))
+
+pub is_created : (w : World) (p : Ref (Dict W W)) → map (created w p) p ≡ new_dict W W w.next
+is_created w p = simp (same_refl (at p 0), dec_enc)
+
+pub nothing_there : (w : World) (p : Ref (Dict W W)) → p.id < w.next → listing (created w p) p ≡ []
+nothing_there w p old =
+    let made = new_dict W W w.next in
+    let other : same (dict_at made) (at p 0) ≡ false =
+      same_other (dict_at made) (at p 0) ((N.eqb-eq-false_iff w.next p.id).1 (omega old)) in
+    ap (entries mem_bits mem_bits (created w p)) (is_created w p)
+    ∙ entries_kept mem_bits mem_bits made (simp other)
+    ∙ entries_new mem_bits mem_bits w
+
+pub none_wrong : Squared []
+unfolding present
+none_wrong n h = absurd cc
+
+-- ── What the next goroutine finds in the map, in the world `v`
+
+pub seen_by : {v now : World} {p : Ref (Dict W W)}
+    → Squared (listing now p)
+    → v.heap (at p 0) ≡ now.heap (at p 0)
+    → v.heap (dict_at (map now p)) ≡ now.heap (dict_at (map now p))
+    → (i : ℕ) → i < count (keys (listing v p))
+    → value (key (listing v p) i) (listing v p) ≡ mul (key (listing v p) i) (key (listing v p) i)
+seen_by {v} {now} {p} all variable contents =
+    in_order (listing v p) (subst Squared (sym (same_listing v now p variable contents)) all)
+
+pub still_made : {v after now : World} {p : Ref (Dict W W)}
+    → map after p ≡ map now p
+    → v.heap (at p 0) ≡ after.heap (at p 0)
+    → (map now p).nil ≡ false
+    → (map v p).nil ≡ false
+still_made same variable made =
+    ap (λ x. ((mem_dict {κ = W} {α = W}).dec x).nil) variable ∙ ap (λ d. d.nil) same ∙ made
+
+pub after_store : {v now : World} {p : Ref (Dict W W)} (k : W)
+    → (map now p).nil ≡ false
+    → N.eqb p.id (map now p).id ≡ false
+    → Squared (listing now p)
+    → v.heap (at p 0) ≡ (put now p k (mul k k)).heap (at p 0)
+    → v.heap (dict_at (map (put now p k (mul k k)) p))
+      ≡ (put now p k (mul k k)).heap (dict_at (map (put now p k (mul k k)) p))
+    → (i : ℕ) → i < count (keys (listing v p))
+    → value (key (listing v p) i) (listing v p) ≡ mul (key (listing v p) i) (key (listing v p) i)
+after_store {now = now} {p = p} k made other all =
+    seen_by {p = p}
+      (subst Squared (sym (listing_put now p k (mul k k) other made)) (squared_put k _ all))

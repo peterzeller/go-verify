@@ -1,0 +1,47 @@
+from goverify.GV.Goroutine use Conditions
+from goverify.GV.LockSteps use can_wait, held_still, more, settled_none, under_none
+from goverify.GV.Proof use nothing, nothing_lent
+from goverify.GV.Steps use reads
+from std.Path use ap, refl
+use goverify.Generated.examples_mutexes_cache_Warm as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps =
+    ((tt, λ _. (tt, λ _. (tt, λ _. tt))), λ requires.
+      record {
+        meets = deps.0;
+        lent = nothing_lent;
+        requires = λ lent first can before. record {
+          reads = λ _. refl;
+          writes = λ _. refl;
+          apart = (tt, tt, λ _. refl);
+          pre = (requires.1.1.0,
+          (requires.1.0,
+          (requires.1.1.0,
+          ((before.locks _ _ requires.1.1.1),
+          (requires.1.1.0,
+          (can_wait (λ _. refl) (settled_none (λ m. ap (λ f. f m) before.held)) (under_none (λ m. ap (λ f. f m) before.held))))))));
+        };
+        pays = λ _ _ _. refl;
+        then = λ now started. record {
+          meets = deps.0;
+          lent = nothing_lent;
+          requires = λ lent first2 can2 before2. record {
+            reads = λ _. refl;
+            writes = λ _. refl;
+            apart = (tt, tt, λ _. refl);
+            pre = (requires.1.1.0,
+            (requires.1.0,
+            (requires.1.1.0,
+            (((more started.locks before2.locks) _ _ requires.1.1.1),
+            (requires.1.1.0,
+            (can_wait (λ _. refl) (settled_none (λ m. ap (λ f. f m) before2.held)) (under_none (λ m. ap (λ f. f m) before2.held))))))));
+          };
+          pays = λ _ _ _. refl;
+          then = λ now2 started2. record {
+            owned = λ _ _. nothing;
+            ensures = λ _ _. tt;
+            pays = (held_still started2.held (held_still started.held (λ _. refl)));
+          };
+        };
+      })
