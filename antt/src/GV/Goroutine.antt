@@ -1,35 +1,35 @@
 -- The verification conditions of a function that uses mutexes or starts
 -- goroutines imply that its goroutine is safe, whatever the others do.
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌ as ◌-ⁿ◌, ◌<◌, ◌≤◌
 from goverify.GV.Access use Access, Held, Is, Lent, Permits, amount, any
 use goverify.GV.Cmd as C
 from goverify.GV.Cmd use
     Calls, Cmd, Code, Contract, Duty, End, Evolves, Guard, Lends, Part, Returns, moved, needs,
     returns, settle
-from goverify.GV.Expr use Claim, Defined, Expr, Fact, Says, both_parts, checked, eval, safe
+from goverify.GV.Expr use Defined, Expr, Fact, Says, both_parts, checked, eval, safe
 use goverify.GV.Share as S
 from goverify.GV.Sound use
-    Start, call_evolves, call_frame, call_gains, call_valid, evolves_alloc, evolves_fill,
+    Start, among_at, call_evolves, call_frame, call_gains, call_valid, evolves_alloc, evolves_fill,
     evolves_write, kept_reads, kept_writes, lends_amount, lent_part, lent_permits, other, part_lent,
-    up_less, valid_alloc
+    same_eq, up_less, valid_alloc
 from goverify.GV.Thread use
-    Action, Answer, At, Fine, Kont, Local, Locked, Meanwhile, Solid, Thread, act, again, all_of,
-    arrive, at, back, ended, fine_end, fine_lock, fine_share, fine_spawn, fine_step, fine_unlock,
-    fine_wake, guard_of, hands, home, lends, round, steps, stop, then_, world
+    Answer, At, Fine, Kont, Local, Locked, Meanwhile, Readable, Reads, Solid, Thread, Uses, act,
+    again, all_of, arrive, at, back, fine_end, fine_lock, fine_share, fine_spawn, fine_step,
+    fine_unlock, fine_wake, hands, hidden, home, round, steps, stop, then_, world, writes
 from goverify.GV.Vc use
-    Acts, Agrees, Below, Call, Change, Done, Granted, Grows, Guards, Has, Holds, Iteration, Keeps,
-    Later, Locks, Near, Next, Only, Post, Publishes, Scope, Spawns, Started, Unlocks, after, ending,
-    entering, freed, given, leaving, normally, protected, shifted, starting, vc, wants, without
+    Acts, Agrees, Call, Change, Done, Grows, Has, Holds, Iteration, Keeps, Later, Locks, Near, Next,
+    Only, Post, Publishes, Scope, Spawns, Unlocks, after, ending, entering, freed, given, normally,
+    protected, shifted, starting, vc, wants, without
 from goverify.GV.World use
-    Bounded, Full, Loc, Lock, Mem, Shares, Val, Valid, World, alloc, hold, same, seen, write,
-    write_all
+    Full, Loc, Mem, Shares, Val, Valid, World, alloc, hold, same, seen, write, write_all
+use native.Bool as N
 use native.Decide as D
 use native.Int as Z
 from native.Int use up, ℤ
 from native.Rat use 𝟘, 𝟙, ◌+◌ as ◌+ᵠ◌, ◌-◌, ◌<◌ as ◌<ᵠ◌, ◌≤◌ as ◌≤ᵠ◌
-from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
+from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
 from std.Logic use Empty, inl, inr, ◌⊎◌
-from std.Option use Option, none, some
+from std.Option use some
 from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- ── What a goroutine keeps while it runs
@@ -603,9 +603,11 @@ ends_in :
     → act o t ≡ steps need (arrive q κ e w s)
     → need
     → Local (world t) w
+    → ((u : Thread) → world u ≡ w → Uses t u)
     → Fine o (arrive q κ e w s)
     → Fine o t
-ends_in {q = q} κ e w s a n l f = fine_step a n (rw (arrives q κ e w s) l) f
+ends_in {q = q} κ e w s a n l v f =
+    fine_step a n (rw (arrives q κ e w s) l) (v _ (arrives q κ e w s)) f
 
 local_refl : {w : World} → Solid w → Local w w
 local_refl h = record {
@@ -618,10 +620,61 @@ local_refl h = record {
   solid = h;
 }
 
+-- ── What steps read and write
+
+-- Who has no share of `l` sees the same world when that share is hidden.
+hidden_same : {w : World} (l : Loc) → w.own l ≡ 𝟘 → hidden w l ≡ w
+hidden_same {w} l e = λ i. hold w (shares_ i)
+  where
+    at_ : (x : Loc) (b : Bool) → same x l ≡ b → cond b 𝟘 (w.own x) ≡ w.own x
+    at_ x true c = sym (ap w.own (same_eq x l c) ∙ e)
+    at_ x false c = refl
+
+    shares_ : (λ x. cond (same x l) 𝟘 (w.own x)) ≡ w.own
+    shares_ = fun_ext λ x. at_ x (same x l) refl
+
+-- So it needs a share of everything that an expression reads.
+read_own : {σ A : Type 0} {w : World} (e : World → σ → Expr A) (s : σ)
+    → Solid w
+    → safe (e w s)
+    → (l : Loc) → Reads e w s l
+    → 𝟘 <ᵠ w.own l
+read_own {w = w} e s hw ok l r z =
+    r (subst (λ v. safe (e v s)) (sym (hidden_same l (S.antisymm z (hw.valid l).low))) ok)
+
+-- A step that writes nothing
+no_writes : {t u : Thread}
+    → (world u).next ≡ (world t).next
+    → (world u).heap ≡ (world t).heap
+    → Readable t
+    → ((l : Loc) → writes t l ≡ false)
+    → Uses t u
+no_writes n h r f = record {
+  reads_ = r;
+  writes_ = λ l old c. absurd (false≢true (sym (f l) ∙ c));
+  new = λ l old c. absurd (omega (old, c, n));
+  kept = λ l old c. ap (λ g. g l) h;
+}
+
+only_reads :
+    {t u : Thread} → world u ≡ world t → Readable t → ((l : Loc) → writes t l ≡ false) → Uses t u
+only_reads e = no_writes (ap (λ v. v.next) e) (ap (λ v. v.heap) e)
+
+older : {n m : ℕ} → n < m → N.leb m n ≡ false
+older h = grind
+
+newer : {n m : ℕ} → m ≤ n → N.leb m n ≡ true
+newer h = grind
+
+written_new : (a : Bool) {b : Bool} → b ≡ true → a || b ≡ true
+written_new true e = refl
+written_new false e = e
+
 mod _ {σ R : Type 0} {o : Calls} (ho : Honest o) {x : Scope} (hx : Entry x) where
   safe_seq : (a b : Cmd σ R) → Safe o x a → Safe o x b → Safe o x (C.seq a b)
   safe_seq a b ha hb d w s q κ hw h k =
-      fine_step refl tt (local_refl hw.solid) (ha d w s (after rest q) (then_ b κ) hw h go)
+      fine_step refl tt (local_refl hw.solid) (only_reads refl (λ l r. absurd r) λ l. refl)
+        (ha d w s (after rest q) (then_ b κ) hw h go)
     where
       rest : End R → (Loc → Bool) → World → σ → Type 1
       rest e d w s = vc o x b d w s q
@@ -640,13 +693,49 @@ mod _ {σ R : Type 0} {o : Calls} (ho : Honest o) {x : Scope} (hx : Entry x) whe
       let e : Evolves w (write w (eval (l w s)) (eval (v w s))) =
         evolves_write (eval (v w s)) z.owned in
       ends_in κ C.next _ s refl (safe_l, safe_v, z.owned) (local_step hw.solid e hw.solid.valid)
+        (λ u a. stored u a safe_l safe_v z.owned)
         (k C.next d _ s (move hx hw e hw.solid.valid λ l old. refl) z.then)
+    where
+      place_ : Loc
+      place_ = eval (l w s)
+
+      value_ : Val
+      value_ = eval (v w s)
+
+      stored : (u : Thread)
+          → world u ≡ write w place_ value_
+          → safe (l w s)
+          → safe (v w s)
+          → Full w place_
+          → Uses (at x.part (C.store l v) w s κ) u
+      stored u a safe_l safe_v owned = record {
+        reads_ = reading_;
+        writes_ = λ m old c. rw (same_eq m place_ c) owned;
+        new = λ m old c. absurd (omega (old, c, ap (λ w. w.next) a));
+        kept = λ m old c. ap (λ w. w.heap m) a ∙ rw c refl;
+      }
+        where
+          reading_ : (m : Loc) → Reads l w s m ⊎ Reads v w s m → 𝟘 <ᵠ w.own m
+          reading_ m (inl r) = read_own l s hw.solid safe_l m r
+          reading_ m (inr r) = read_own v s hw.solid safe_v m r
 
   safe_fill : (l : Loc) (n : ℕ) (f : World → σ → ℕ → Val) → Safe {R = R} o x (C.fill l n f)
   safe_fill l n f d w s q κ hw h k =
       let e : Evolves w (write_all w l n (f w s)) = evolves_fill (f w s) h.owned in
-      ends_in κ C.next _ s refl h.owned (local_step hw.solid e hw.solid.valid)
+      ends_in κ C.next _ s refl h.owned (local_step hw.solid e hw.solid.valid) (filled h.owned)
         (k C.next d _ s (move hx hw e hw.solid.valid λ l old. refl) h.then)
+    where
+      filled :
+          ((i : ℕ) → i < n → Full w (l.0, l.1 + i))
+          → (u : Thread) → world u ≡ write_all w l n (f w s)
+          → Uses (at x.part (C.fill l n f) w s κ) u
+      filled owned u a = record {
+        reads_ = λ m r. absurd r;
+        writes_ = λ m old c.
+            let (less, at_m) = among_at l n m c in ap w.own at_m ∙ owned (m.1 -ⁿ l.1) less;
+        new = λ m old c. absurd (omega (old, c, ap (λ w. w.next) a));
+        kept = λ m old c. ap (λ w. w.heap m) a ∙ rw c refl;
+      }
 
   safe_alloc : (init : World → σ → ℕ → Val) (c : ℕ → Cmd σ R)
       → ((n : ℕ) → Safe o x (c n))
@@ -655,6 +744,12 @@ mod _ {σ R : Type 0} {o : Calls} (ho : Honest o) {x : Scope} (hx : Entry x) whe
       let e : Evolves w (alloc w (init w s)) = evolves_alloc (init w s) in
       let v : Valid (alloc w (init w s)) = valid_alloc {w = w} (init w s) hw.solid.valid in
       fine_step refl tt (local_step hw.solid e v)
+        (record {
+          reads_ = λ l r. absurd r;
+          writes_ = λ l old c. absurd (false≢true (sym (older old) ∙ c));
+          new = λ l old c. newer old;
+          kept = λ l old c. rw (other l.0 w.next old) refl;
+        })
         (hc w.next d _ s q κ (move hx hw e v λ l old. rw (other l.0 w.next old) refl) h k)
 
   safe_branch : (e : World → σ → Expr Bool) (a b : Cmd σ R)
@@ -663,12 +758,15 @@ mod _ {σ R : Type 0} {o : Calls} (ho : Honest o) {x : Scope} (hx : Entry x) whe
       → Safe o x (C.branch e a b)
   safe_branch e a b ha hb d w s q κ hw h k = go (eval (e w s)) refl
     where
+      tests : {c : Cmd σ R} → Uses (at x.part (C.branch e a b) w s κ) (at x.part c w s κ)
+      tests = only_reads refl (read_own e s hw.solid (both_parts (e w s) h).0) λ l. refl
+
       go : (g : Bool) → eval (e w s) ≡ g → Fine o (at x.part (C.branch e a b) w s κ)
       go true g =
-          fine_step (rw g refl) (both_parts (e w s) h).0 (local_refl hw.solid)
+          fine_step (rw g refl) (both_parts (e w s) h).0 (local_refl hw.solid) tests
             (ha d w s q κ hw ((both_parts (e w s) h).1.then g) k)
       go false g =
-          fine_step (rw g refl) (both_parts (e w s) h).0 (local_refl hw.solid)
+          fine_step (rw g refl) (both_parts (e w s) h).0 (local_refl hw.solid) tests
             (hb d w s q κ hw ((both_parts (e w s) h).1.otherwise g) k)
 
   -- A call of a sequential function is one step.
@@ -715,6 +813,34 @@ mod _ {σ R : Type 0} {o : Calls} (ho : Honest o) {x : Scope} (hx : Entry x) whe
               (lends_m l).0;
       }
 
+      used : (r : B) (w' : World) (b : Shares)
+          → Returns c p (hold w m) v r w' b
+          → Uses
+              (at x.part (C.call id c a f) w s κ)
+              (at x.part (f r) (hold w' (settle w.own m b)) s κ)
+      used r w' b ret = record {
+        reads_ = reading_;
+        writes_ = λ l old e. call.lent.full l (written l old e);
+        new = λ l new_ e. written_new ((needs c w v).writes l) (newer new_);
+        kept = λ l old e. ret.evolves.kept l old (
+            rw (S.or_left ((needs c w v).writes l) (N.leb w.next l.0) e)
+              (S.share_part ((needs c w v).reads l) (p l) ((part_lent w hx.part) l).1));
+      }
+        where
+          reading_ : (l : Loc) → Reads a w s l ⊎ ((needs c w v).reads l ≡ true) → 𝟘 <ᵠ w.own l
+          reading_ l (inl r) = read_own a s hw.solid parts.0 l r
+          reading_ l (inr r) = call.lent.part l r
+
+          written : (l : Loc)
+              → l.0 < w.next
+              → (needs c w v).writes l || N.leb w.next l.0 ≡ true
+              → (needs c w v).writes l ≡ true
+          written l old e = go ((needs c w v).writes l) refl
+            where
+              go : (b : Bool) → (needs c w v).writes l ≡ b → b ≡ true
+              go true f = refl
+              go false f = absurd (false≢true (sym (rw (f, older old) refl) ∙ e))
+
       done : (r : B) (w' : World)
           → o.call A B id (hold w m) v ≡ some (r, w')
           → Returns c p (hold w m) v r w' (amount (returns c w v r w') p)
@@ -728,7 +854,7 @@ mod _ {σ R : Type 0} {o : Calls} (ho : Honest o) {x : Scope} (hx : Entry x) whe
           let fr = call_frame hx.part hw.solid.valid call.lent ret in
           fine_step {need = safe (a w s) × Lends w m × Answer w m w' b} (rw run refl) (parts.0,
               lends_m, record { evolves = ret.evolves; valid = ret.valid; lends = ret.lends })
-            (local_step hw.solid e g)
+            (local_step hw.solid e g) (used r w' b ret)
             (hf r (λ l. d l || moved c w v w' l) (hold w' (settle w.own m b)) s q κ
               (record {
                 drift = drift_trans hx.solid hw.drift (
@@ -764,6 +890,7 @@ mod _ {σ R : Type 0} {o : Calls} (ho : Honest o) {x : Scope} (hx : Entry x) whe
   safe_act {A} {B} id c a f hf d w s q κ hw h k =
       fine_step {need = safe (a w s) × Lends w m} (rw serves.known refl) (parts.0, lends_m)
         (local_enter {c = c} {a = v} hx.part hw.solid call.lent)
+        (no_writes refl refl (read_own a s hw.solid parts.0) λ l. refl)
         (serves.keeps (entering w m) p v (part_lent w hx.part)
           (solid_enter {c = c} {a = v} hx.part hw.solid call.lent)
           (record { apart = call.lent.apart; is = λ l. refl })
@@ -805,6 +932,7 @@ mod _ {σ R : Type 0} {o : Calls} (ho : Honest o) {x : Scope} (hx : Entry x) whe
           fine_step refl
             (lends_m, lends_b hx.part hw.solid call.lent g, rest_eq hx.part hw.solid call.lent g)
             (local_left hx.part hw.solid call.lent g)
+            (no_writes refl refl (λ l r. absurd r) λ l. refl)
             (hf r (λ l. d l || moved c.base w v w' l) (left hx.part hw.solid call.lent g) s q κ
               (record {
                 drift = drift_trans hx.solid hw.drift (drift_left hx.part hw.solid call.lent g);
@@ -848,7 +976,7 @@ mod _ {σ R : Type 0} {o : Calls} (ho : Honest o) {x : Scope} (hx : Entry x) whe
       → Safe {R = R} o x (C.sync (C.lock i m g e))
   safe_lock {P} i m g e d w s q κ hw h k =
       let (ok, y) = both_parts (e w s) (allowed hx h) in
-      fine_lock refl ok (waiting κ s) _ y.shared y.order λ now z.
+      fine_lock refl ok (read_own e s hw.solid ok) (waiting κ s) _ y.shared y.order λ now z.
         got y now (subst (λ g'. Locked g' (eval (e w s)).0 w now) (y.guards (eval (e w s)).1) z)
     where
       got :
@@ -871,7 +999,9 @@ mod _ {σ R : Type 0} {o : Calls} (ho : Honest o) {x : Scope} (hx : Entry x) whe
       go y (
         subst (λ g'. Facts g' → Fine o (at x.part (C.sync (C.unlock i m g e)) w s κ))
           (y.guards (eval (e w s)).1)
-          λ z. fine_unlock refl ok (waiting κ s) _ y.shared y.held z.0 z.1 z.2)
+          λ z.
+            fine_unlock refl ok (read_own e s hw.solid ok) (waiting κ s) _ y.shared y.held z.0 z.1
+              z.2)
     where
       l : Loc
       l = (eval (e w s)).0
@@ -906,7 +1036,7 @@ mod _ {σ R : Type 0} {o : Calls} (ho : Honest o) {x : Scope} (hx : Entry x) whe
       let (ok, y) = both_parts (e w s) (allowed hx h) in
       go y (
         subst (λ g'. Facts g' → Fine o (at x.part (C.sync (C.share i m g e)) w s κ)) (y.guards p)
-          λ z. fine_share refl ok (waiting κ s) z.0 z.1 z.2 z.3)
+          λ z. fine_share refl ok (read_own e s hw.solid ok) (waiting κ s) z.0 z.1 z.2 z.3)
     where
       l : Loc
       l = (eval (e w s)).0
@@ -946,8 +1076,9 @@ mod _ {σ R : Type 0} {o : Calls} (ho : Honest o) {x : Scope} (hx : Entry x) whe
   safe_spawn {A} {B} id c a d w s q κ hw h k =
       fine_spawn {need = safe (a w s)} {lent = m}
         {j = λ now. at p (serves.code.body now v) now (serves.code.vars v) stop}
-        {k = λ now. arrive x.part κ C.next now s} (rw serves.known refl) parts.0 (waiting κ s)
-        lends_m (fine_wake refl (record { here = refl; there = λ now. refl }) born) parent
+        {k = λ now. arrive x.part κ C.next now s} (rw serves.known refl) parts.0
+        (read_own a s hw.solid parts.0) (waiting κ s) lends_m
+        (fine_wake refl (record { here = refl; there = λ now. refl }) born) parent
     where
       v : A
       v = eval (a w s)
@@ -1126,9 +1257,11 @@ mod _ {σ R : Type 0} {o : Calls} (ho : Honest o) {x : Scope} (hx : Entry x) whe
         go : (g : Bool) → eval (t w s) ≡ g → Goal w s
         go false e =
             ends_in κ C.next w s (rw e refl) test (local_refl hs.solid)
+              (λ u a. only_reads a (read_own t s hs.solid test) λ l. refl)
               (k C.next (shifted x w) w s now (exit e))
         go true e =
             fine_step (rw e refl) test (local_refl hs.solid)
+              (only_reads refl (read_own t s hs.solid test) λ l. refl)
               (hb (shifted x w) w s posted (round p (C.loop g t i h m b p) κ) now (step e) ended_)
 
     iterate : (n : ℕ) (w : World) (s : σ) → Start_ w s n → Goal w s
@@ -1138,14 +1271,17 @@ mod _ {σ R : Type 0} {o : Calls} (ho : Honest o) {x : Scope} (hx : Entry x) whe
   pub safety : (c : Cmd σ R) → Safe o x c
   safety C.reject d w s q κ hw h k = elim h [ ]
   safety C.skip d w s q κ hw h k =
-      ends_in κ C.next w s refl tt (local_refl hw.solid) (k C.next d w s hw h)
+      ends_in κ C.next w s refl tt (local_refl hw.solid)
+        (λ u a. only_reads a (λ l r. absurd r) λ l. refl) (k C.next d w s hw h)
   safety (C.assign e) d w s q κ hw h k =
       let (ok, rest) = both_parts (e w s) h in
-      ends_in κ C.next w _ refl ok (local_refl hw.solid) (k C.next d w _ hw rest)
+      ends_in κ C.next w _ refl ok (local_refl hw.solid)
+        (λ u a. only_reads a (read_own e s hw.solid ok) λ l. refl) (k C.next d w _ hw rest)
   safety (C.seq a b) d w s q κ hw h k = safe_seq a b (safety a) (safety b) d w s q κ hw h k
   safety (C.bind e f) d w s q κ hw h k =
       let (ok, rest) = both_parts (e w s) h in
-      fine_step refl ok (local_refl hw.solid) (safety (f (eval (e w s))) d w s q κ hw rest k)
+      fine_step refl ok (local_refl hw.solid) (only_reads refl (read_own e s hw.solid ok) λ l. refl)
+        (safety (f (eval (e w s))) d w s q κ hw rest k)
   safety (C.branch e a b) d w s q κ hw h k =
       safe_branch e a b (safety a) (safety b) d w s q κ hw h k
   safety (C.store l v) d w s q κ hw h k = safe_store l v d w s q κ hw h k
@@ -1165,14 +1301,18 @@ mod _ {σ R : Type 0} {o : Calls} (ho : Honest o) {x : Scope} (hx : Entry x) whe
           left = omega;
         })
   safety (C.check n e a) d w s q κ hw h k =
-      ends_in κ C.next w s refl (h.0, h.1) (local_refl hw.solid) (k C.next d w s hw h.2)
+      ends_in κ C.next w s refl (h.0, h.1) (local_refl hw.solid)
+        (λ u a. only_reads a (λ l r. absurd r) λ l. refl) (k C.next d w s hw h.2)
   safety C.brk d w s q κ hw h k =
-      ends_in κ C.broke w s refl tt (local_refl hw.solid) (k C.broke d w s hw h)
+      ends_in κ C.broke w s refl tt (local_refl hw.solid)
+        (λ u a. only_reads a (λ l r. absurd r) λ l. refl) (k C.broke d w s hw h)
   safety C.cont d w s q κ hw h k =
-      ends_in κ C.continued w s refl tt (local_refl hw.solid) (k C.continued d w s hw h)
+      ends_in κ C.continued w s refl tt (local_refl hw.solid)
+        (λ u a. only_reads a (λ l r. absurd r) λ l. refl) (k C.continued d w s hw h)
   safety (C.ret e) d w s q κ hw h k =
       let (ok, rest) = both_parts (e w s) h in
       ends_in κ (C.gave (eval (e w s))) w s refl ok (local_refl hw.solid)
+        (λ u a. only_reads a (read_own e s hw.solid ok) λ l. refl)
         (k (C.gave (eval (e w s))) d w s hw rest)
   safety (C.sync (C.lock i m g e)) d w s q κ hw h k = safe_lock i m g e d w s q κ hw h k
   safety (C.sync (C.unlock i m g e)) d w s q κ hw h k = safe_unlock i m g e d w s q κ hw h k

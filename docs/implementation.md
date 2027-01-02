@@ -145,20 +145,34 @@ A concurrent function gets a different theorem, `Keeps_` in [Goroutine.antt](../
 
 ### Why are goroutines safe together?
 
-[Schedule.antt](../antt/src/GV/Schedule.antt) describes a whole program as a list of goroutines and the memory. `Ends` says, for every schedule:
+[Schedule.antt](../antt/src/GV/Schedule.antt) describes a whole program as a list of goroutines and the memory that they share. At any time, any goroutine can take the next step, and each statement is a step of its own. This machine defines data races without permissions, as the [Go memory model](https://go.dev/ref/mem) does: two accesses to the same location, at least one of them a write, and none of them [happened before](https://go.dev/ref/mem#model) the other one.
 
-- No goroutine makes an error, such as a read without permission or an `Unlock` of a mutex that it hasn't locked.
-- At each location, the shares of all goroutines add up to at most 1. So there is no data race.
+To decide that, it keeps what [FastTrack](https://www.cs.williams.edu/~freund/papers/10-cacm.pdf) keeps, a detector for data races at run time:
+
+- **Each goroutine has a clock.** It says up to which moment the goroutine knows the steps of every goroutine, itself included.
+- **Each location has its accesses:** who read or wrote it, and at which moment.
+- **`go` and `Unlock` pass on a clock.** The new goroutine starts with the clock of the one that started it. Who locks a mutex learns everything that was known at the earlier unlocks. After both, the goroutine is at a new moment that the others don't know.
+
+`Reading` and `Writing` say that a step is no race. All earlier writes to what it reads, and all earlier accesses to what it writes, are known. A goroutine that reads without knowing all writes can also see any other value.
+
+`Ends` says, for every schedule:
+
+- No goroutine makes an error. An error is a data race, a step whose conditions fail, such as an index out of range, or an `Unlock` of a mutex that the goroutine hasn't locked.
 - Until all goroutines have finished, one of them can go on. So there is no deadlock.
 - This happens after finitely many steps.
 
-[Together.antt](../antt/src/GV/Together.antt) proves it. `together` needs only that each goroutine is `Fine`, and `starts` applies it to a program that begins with one function. `linked` in [Link.antt](../antt/src/GV/Link.antt) shows that functions checked one by one fit together, as long as none of the concurrent ones calls or starts itself through others. None of these proofs uses excluded middle.
+[Together.antt](../antt/src/GV/Together.antt) proves it. `together` needs only that each goroutine is `Fine`, and `starts` applies it to a program that begins with one function. Permissions are only the way to prove it. Who has a share of a location knows all writes to it. Who has it alone also knows all reads. Shares move to another goroutine only with a `go` or through a mutex, and these pass on the clock as well.
+
+`linked` in [Link.antt](../antt/src/GV/Link.antt) shows that functions checked one by one fit together, as long as none of the concurrent ones calls or starts itself through others. None of these proofs uses excluded middle. [Race.antt](../testdata/antt/Race.antt) tests the definition of a race. There, a program that writes `*l` in two goroutines is an error, even if both claim the whole permission.
 
 ### What is trusted about goroutines?
 
-- **Steps.** The model switches between goroutines only at `go`, `Lock`, `Unlock`, calls and returns of concurrent functions. Without data races, Go's memory model makes other interleavings equivalent. antt doesn't check this argument.
+- **Accesses.** An expression in the model reads a location where it asks for a share of it. The translator has to ask at each load, which sequential code relies on, too. `reads` and `writes` in `Thread.antt` collect these accesses.
+- **Steps.** A statement makes all its accesses at one moment. A call of a function that isn't concurrent is one step, and it accesses everything that its contract lends to it. The clocks change only at `go` and `Unlock`, and grow at `Lock`, so smaller steps have the same races. antt doesn't check this argument.
+- **Go's guarantee.** A program without data races behaves as if its goroutines took turns. The Go memory model promises that, and the theorem is about such runs.
+- **Object numbers.** The machine reserves numbers for the objects that a goroutine allocates before its next step that others can see. They are only names. A Go program can't see them.
 - **The scheduler.** Go has to let each goroutine that can run do so eventually, and give a mutex to somebody who waits for it. This is one assumption for the whole project.
-- **The translation.** It chooses the places where a mutex becomes shared. A wrong place can't hide an error, because the command still takes the permissions. It reads a field that orders a mutex from `World.locks`, which relies on the command that stored it there. The numbers of mutexes and functions are unique only within a package, so no concurrent function can be used from another one.
+- **The translation.** It chooses the places where a mutex becomes shared. A wrong place can't hide an error, because the command still takes the permissions. It reads a field that orders a mutex from `World.locks`, which relies on the command that stored it there. From then on, a write to the mutex or to such a field is a race. The numbers of mutexes and functions are unique only within a package, so no concurrent function can be used from another one.
 - **The program.** `starts` and `linked` are general theorems. The CLI doesn't apply them to a concrete program, but rejects recursion of concurrent functions and checks all functions that one calls. All other code in the program must be verified as well.
 
 ## How to read the model

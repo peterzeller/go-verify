@@ -4,14 +4,16 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
 from goverify.GV.Access use Lent, amount
 use goverify.GV.Cmd as C
 from goverify.GV.Cmd use Calls, Cmd, Code, Duty, End, Evolves, Guard, Lends, needs, returns, settle
-from goverify.GV.Expr use Says, eval, safe
+from goverify.GV.Expr use Expr, Says, eval, safe
 from goverify.GV.Sound use lent_part
 from goverify.GV.Vc use
     Agrees, Below, Granted, Grows, Keeps, entering, freed, given, protected, starting, without
 from goverify.GV.World use
-    Full, Loc, Lock, Shares, Valid, World, alloc, hold, same, write, write_all
+    Full, Loc, Lock, Shares, Valid, World, alloc, among, hold, same, write, write_all
+use native.Bool as N
 from native.Rat use 𝟘, 𝟙, ◌+◌ as ◌+ᵠ◌, ◌-◌, ◌<◌ as ◌<ᵠ◌, ◌≤◌ as ◌≤ᵠ◌
-from std.Bool use Bool, false, true, ◌||◌
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.Logic use ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
@@ -186,7 +188,59 @@ act o (asleep w k) = wakes w k
 act o (ended w) = finished w
 act o (stuck w) = fails
 
+-- ── What a step reads and writes
+
+abbrev pub hidden : World → Loc → World
+hidden w l = hold w λ x. cond (same x l) 𝟘 (w.own x)
+
+-- `e` reads `l` if it isn't defined without a share of `l`. Every access in an
+-- expression asks for a share, so the share only marks the access here. It
+-- doesn't matter who else has one.
+abbrev pub Reads : {σ A : Type 0} → (World → σ → Expr A) → World → σ → Loc → Type 0
+Reads e w s l = ¬ safe (e (hidden w l) s)
+
+-- What the next step of a goroutine reads. A statement that copies elements
+-- comes after a check that reads all of them. A sequential function may read
+-- what its contract lends to it, and the conditions of sequential functions say
+-- that it reads nothing else. Contracts aren't executed, so they read nothing.
+abbrev pub reads : Thread → Loc → Type 0
+reads (at q (C.assign e) w s κ) x = Reads e w s x
+reads (at q (C.bind e k) w s κ) x = Reads e w s x
+reads (at q (C.branch e a b) w s κ) x = Reads e w s x
+reads (at q (C.store l v) w s κ) x = Reads l w s x ⊎ Reads v w s x
+reads (at q (C.call id c a k) w s κ) x = Reads a w s x ⊎ ((needs c w (eval (a w s))).reads x ≡ true)
+reads (at q (C.loop g t i h m b p) w s κ) x = Reads t w s x
+reads (at q (C.ret e) w s κ) x = Reads e w s x
+reads (at q (C.sync (C.lock k m g e)) w s κ) x = Reads e w s x
+reads (at q (C.sync (C.unlock k m g e)) w s κ) x = Reads e w s x
+reads (at q (C.sync (C.share k m g e)) w s κ) x = Reads e w s x
+reads (at q (C.sync (C.spawn id c a)) w s κ) x = Reads a w s x
+reads (at q (C.act id c a k) w s κ) x = Reads a w s x
+reads _ x = ⊥
+
+-- What it writes, among the objects that exist after the step. A new object is
+-- written as a whole.
+abbrev pub writes : Thread → Loc → Bool
+writes (at q (C.store l v) w s κ) x = same x (eval (l w s))
+writes (at q (C.fill l n f) w s κ) x = among l n x
+writes (at q (C.alloc init k) w s κ) x = N.leb w.next x.0
+writes (at q (C.call id c a k) w s κ) x = (needs c w (eval (a w s))).writes x || N.leb w.next x.0
+writes _ x = false
+
 -- ── Safety
+
+-- It has a share of everything that its next step reads.
+abbrev pub Readable : Thread → Type 0
+Readable t = (l : Loc) → reads t l → 𝟘 <ᵠ (world t).own l
+
+-- The step from `t` to `u` changes only what it writes, and that belongs to the
+-- goroutine alone.
+pub record Uses (t u : Thread) : Type 0 where
+  pub reads_ : Readable t
+  pub writes_ : (l : Loc) → l.0 < (world t).next → writes t l ≡ true → Full (world t) l
+  pub new : (l : Loc) → (world t).next ≤ l.0 → l.0 < (world u).next → writes t l ≡ true
+  pub kept :
+      (l : Loc) → l.0 < (world t).next → writes t l ≡ false → (world u).heap l ≡ (world t).heap l
 
 -- All shares that the functions of one goroutine have
 abbrev pub all_of : World → Shares
@@ -243,6 +297,7 @@ pub data Fine (o : Calls) : Thread → Type 1 where
       → act o t ≡ steps need u
       → need
       → Local (world t) (world u)
+      → Uses t u
       → Fine o u
       → Fine o t
   fine_wake : {t : Thread} {w : World} {k : World → Thread}
@@ -253,6 +308,7 @@ pub data Fine (o : Calls) : Thread → Type 1 where
   fine_lock : {t : Thread} {need : Type 0} {w : World} {l : Loc} {k : World → Thread}
       → act o t ≡ locks need w l k
       → need
+      → Readable t
       → At t w k
       → (i : Lock) → w.locks l ≡ some i
       → Below w i.rank
@@ -261,6 +317,7 @@ pub data Fine (o : Calls) : Thread → Type 1 where
   fine_unlock : {t : Thread} {need : Type 0} {w : World} {l : Loc} {k : World → Thread}
       → act o t ≡ unlocks need w l k
       → need
+      → Readable t
       → At t w k
       → (i : Lock) → w.locks l ≡ some i
       → w.held l ≡ true
@@ -273,6 +330,7 @@ pub data Fine (o : Calls) : Thread → Type 1 where
   fine_share : {t : Thread} {need : Type 0} {w : World} {l : Loc} {i : Lock} {k : World → Thread}
       → act o t ≡ shares need w l i k
       → need
+      → Readable t
       → At t w k
       → ((x : Loc) → given (guard_of o i) w l x ≡ true → Full w x)
       → ((x : Loc)
@@ -287,6 +345,7 @@ pub data Fine (o : Calls) : Thread → Type 1 where
   fine_spawn : {t : Thread} {need : Type 0} {w : World} {lent : Shares} {j k : World → Thread}
       → act o t ≡ spawns need w lent (asleep (starting w lent) j) k
       → need
+      → Readable t
       → At t w k
       → Lends w lent
       → Fine o (asleep (starting w lent) j)

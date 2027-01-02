@@ -2,7 +2,7 @@
 
 This is a proof sketch for [concurrency through protocols](concurrency-protocols.md). It specifies the lemmas a prototype must prove in antt. It is not a machine-checked proof. The first target is a small-step model of the supported Go subset. The last section separates that result from a claim about a Go binary.
 
-For `go` and `sync.Mutex`, antt now checks such a theorem: `together` in [Together.antt](../antt/src/GV/Together.antt). The [implementation guide](../docs/implementation.md#goroutines) says what it covers and what stays trusted. Channels, wait groups and services are still only sketched here.
+For `go` and `sync.Mutex`, antt now checks such a theorem, including freedom from data races by the happens-before relation: `together` in [Together.antt](../antt/src/GV/Together.antt), about the machine in [Schedule.antt](../antt/src/GV/Schedule.antt). The [implementation guide](../docs/implementation.md#goroutines) says what it covers and what stays trusted. Channels, wait groups and services are still only sketched here.
 
 ## Statement
 

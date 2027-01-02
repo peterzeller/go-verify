@@ -727,6 +727,16 @@ func TestAnttModel(t *testing.T) {
 	}
 }
 
+// The model of goroutines has races. Two accesses that nothing orders are an
+// error, also in a small program with a go statement and a store in both
+// goroutines, and whatever permissions they claim to have.
+func TestAnttRaces(t *testing.T) {
+	needsAntt(t)
+	if ok, log := anttFile(t, "Race", ""); !ok {
+		t.Fatal(log)
+	}
+}
+
 // The proof that the conditions imply total correctness uses no axiom.
 func TestAnttSoundness(t *testing.T) {
 	needsAntt(t)
