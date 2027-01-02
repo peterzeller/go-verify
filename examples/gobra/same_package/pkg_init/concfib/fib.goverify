@@ -3,7 +3,7 @@
 package concfib
 
 // TODO gobra[package invariant]: dup pkgInvariant acc(StaticInv(), _)
-// TODO gobra[predicate value]: the invariant belongs to a sync.Mutex, which go-verify can't create or lock, so the package has no contract here.
+// TODO gobra[predicate value]: the invariant belongs to a sync.Mutex behind a pointer in a package variable, which go-verify doesn't support, so the package has no contract here.
 
 // The keys that stop the recursion.
 def started(c map[int]int) bool { return 0 in c && 1 in c }
@@ -19,7 +19,7 @@ def started(c map[int]int) bool { return 0 in c && 1 in c }
 // }
 
 // gobra-diff[added]: `requires 0 <= n`.
-// TODO needs an `extern func` contract for sync.Lock.
+// TODO go-verify does not support a mutex behind a pointer in a package variable, as in `var lock = &sync.Mutex{}`. It also does not support a recursive function that locks a mutex.
 func FibV1(n int) (res int) {
     requires 0 <= n
     // TODO gobra[recursive pure function]: ensures res == FibSpec(n)
@@ -31,7 +31,7 @@ func FibV1(n int) (res int) {
 }
 
 // gobra-diff[added]: `requires 0 <= n`.
-// TODO needs an `extern func` contract for sync.Lock.
+// TODO go-verify does not support a mutex behind a pointer in a package variable, as in `var lock = &sync.Mutex{}`.
 func FibV2(n int) (res int) {
     requires 0 <= n
     // TODO gobra[recursive pure function]: ensures res == FibSpec(n)

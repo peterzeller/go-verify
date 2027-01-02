@@ -36,6 +36,7 @@ type loopInfo struct {
 // place is a point on a path through the program.
 type place struct {
 	world string            // the current world, or "" for a longer term
+	next  string            // the number of the next object, if world is ""
 	held  string            // proves what the function holds, or ""
 	extra string            // the loop whose own permissions held includes
 	known map[string]string // the values of variables `s.x` and locals `v1`
@@ -44,6 +45,13 @@ type place struct {
 	valid string            // proves W.Valid of the world, or ""
 	safe  string            // the kind of the holes for safety, or empty for safe
 	sync  synced
+}
+
+func (p place) nextID() string {
+	if p.world != "" {
+		return p.world + ".next"
+	}
+	return p.next
 }
 
 // Hole is what an outline leaves open: a kind, such as ensures, and the facts
@@ -600,8 +608,9 @@ func (o *outline) command(c term, at place, next after) string {
 	case "C.alloc":
 		id, rest := open(c.args[1])
 		at.set(id, "")
-		if at.world != "" {
-			at.set(id, at.world+".next")
+		if next := at.nextID(); next != "" {
+			at.set(id, next)
+			at.next = "(suc " + next + ")"
 		}
 		at.world, at.held, at.valid = "", "", "(valid_new "+at.valid+")"
 		return o.command(rest, at, next)
@@ -767,7 +776,7 @@ func (o *outline) store(c term, at place, next after) string {
 	if owned == "" {
 		owned = o.hole("writable", at)
 	}
-	at.world = ""
+	at.world, at.next = "", at.nextID()
 	switch {
 	case at.held == "nothing" || at.held == "":
 	case o.moves():

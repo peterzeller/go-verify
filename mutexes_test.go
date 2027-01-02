@@ -56,6 +56,8 @@ func TestMutexErrors(t *testing.T) {
 		{"held as a borrow", lock, accountMutex + "func F(a *A) { borrows held(&a.mu) waits a.mu }", invalid, "write requires held(...)"},
 		{"waits for no mutex", lock, accountMutex + "func F(a *A) { requires shared(&a.mu) waits a.n }", invalid, "expected a sync.Mutex"},
 
+		{"pointer in a variable", "var m = &sync.Mutex{}\nfunc F() { m.Lock(); m.Unlock() }", guardsMutex + "func F() { borrows read(&m) waits any }", unsupported, "a mutex behind a pointer in a package variable"},
+		{"pointer in a field", "type B struct { m *sync.Mutex }\nfunc F(b *B) { b.m.Lock() }", guardsMutex + "func F(b *B) { borrows read(b) requires b != nil }", unsupported, "a mutex behind a pointer"},
 		{"TryLock", "func F(a *A) { if a.mu.TryLock() { a.mu.Unlock() } }", accountMutex + useAccount, unsupported, "TryLock"},
 		{"Lock as a value", "func F(a *A) { f := a.mu.Lock; f() }", accountMutex + useAccount, unsupported, ""},
 		{"Lock through an interface", "func F(l sync.Locker) { l.Lock() }", "func F(l sync.Locker) {}", unsupported, ""},

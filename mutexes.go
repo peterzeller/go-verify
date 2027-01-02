@@ -706,7 +706,7 @@ func (v *valueBuilder) mutexOf(c *ast.CallExpr, seq *steps) ir.Mutex {
 		return ir.Mutex{Decl: v.declaredMutex(m), Root: v.pointerTo(object, seq)}
 	}
 	if id, ok := x.(*ast.Ident); ok {
-		if obj, ok := v.info.Uses[id].(*types.Var); ok && v.packageVariable(obj) {
+		if obj, ok := v.info.Uses[id].(*types.Var); ok && v.packageVariable(obj) && ir.IsMutex(obj.Type()) {
 			m := v.mutexes().vars[obj]
 			if m == nil {
 				v.reject(c, fmt.Sprintf("%s isn't declared. Say what it protects: package { %[1]s protects ... }", id.Name))
@@ -719,6 +719,9 @@ func (v *valueBuilder) mutexOf(c *ast.CallExpr, seq *steps) ir.Mutex {
 		if !m.Decl.IsField() && v.sameObject(m.Root, root) {
 			return ir.Mutex{Decl: m.Decl, Root: root, Args: m.Args}
 		}
+	}
+	if ir.DependsOnMemory(root) {
+		v.reject(c, "a mutex behind a pointer in a package variable, a field or a slice. Use the mutex itself there")
 	}
 	v.reject(c, "no contract says what this mutex protects. Add requires m is C(...) for a contract C(...) for sync.Mutex")
 	return ir.Mutex{}

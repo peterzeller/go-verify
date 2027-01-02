@@ -5,5 +5,4 @@ package main
 
 func foo() {}
 
-// TODO go-verify does not support `go` yet.
 func foo2() {}
