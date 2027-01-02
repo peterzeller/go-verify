@@ -1,24 +1,29 @@
--- Unfinished proof 28819f964aa7: go-verify prove replaces it until you edit it.
--- antt info FILE:LINE:COLUMN shows what a hole asks for.
+from goverify.GV.Auto use arrays, machine, routine
 from goverify.GV.Goroutine use Conditions
 from goverify.GV.LockSteps use below_by
-from std.Path use refl
+from goverify.GV.World use len, text_len, to_int
 use goverify.Generated.examples_mutexes_account_Account_2elock as G
+use native.Int as Z
+from std.Path use refl
 
 pub conditions : Conditions G.program
-conditions w q args o start deps =
-    ((tt, λ _. (tt, λ _. (tt, λ _. tt))), λ requires.
-      (requires.1.1.0, record {
+conditions w q args o start deps = ((tt, λ _. (tt, λ _. (tt, λ _. tt))),
+    λ requires. (requires.1.1.0,
+      record {
         guards = deps.0;
         rank = _;
         shared = requires.1.0;
         order = below_by (λ _. refl) requires.1.0 requires.1.1.1.under;
         then = λ now locked. record {
-          owned = λ _ _. (record { apart = ?apart; full = ?full; part = ?part });
-          ensures = λ back can.
-              (requires.1.1.0,
-              ((G.mutex_Account'mu_stays locked.locks requires.1.0),
-              (?defined2, ?ensures2)));
+          owned = λ _ _. record {
+            apart = grind only routine;
+            full = grind only (routine, locked.full);
+            part = grind only routine;
+          };
+          ensures = λ back can. (requires.1.1.0,
+              (G.mutex_Account'mu_stays locked.locks requires.1.0,
+              (unfold machine len text_len to_int arrays in grind only (Z.linear, requires, can),
+              grind only (routine, locked.inv))));
           pays = locked.held;
         };
       }))

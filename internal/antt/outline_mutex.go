@@ -171,21 +171,19 @@ func (s synced) knownNow(k sharedMutex) string {
 	return k.proof
 }
 
-// frozenKeys are the values of the fields that order the mutexes.
-func (o *outline) frozenKeys(kind string, at place) []string {
-	if !at.sync.on || !slices.Contains([]string{"ensures", "requires", "assert"}, strings.Split(kind, "_")[0]) {
-		return nil
+// frozenKey proves the values of the fields that order the mutex published
+// last, or is empty.
+func (o *outline) frozenKey(kind string, at place) string {
+	if !slices.Contains([]string{"ensures", "requires", "assert"}, kind) {
+		return ""
 	}
-	var out []string
-	for _, k := range at.sync.shared {
-		if k.raw != "" {
-			k.proof = k.raw
-		}
-		if o.defs.mutexes[k.name].keys > 0 && k.known+len(at.sync.growth) > 0 {
-			out = append(out, "(frozen_is "+at.sync.knownNow(k)+")")
+	for _, k := range slices.Backward(at.sync.shared) {
+		if o.defs.mutexes[k.name].keys > 0 && k.raw != "" {
+			k.proof = k.raw // only the proof from the publication says what the keys are
+			return "(frozen_is " + at.sync.knownNow(k) + ")"
 		}
 	}
-	return out
+	return ""
 }
 
 // settled proves that nothing about the mutexes that the function holds can
@@ -435,7 +433,7 @@ func (o *outline) share(c term, at place, next after) string {
 		k.proof = "(G." + name + "_made refl " + known + ")"
 	}
 	at.sync.shared = append(slices.Clip(at.sync.shared), k)
-	at.learn("(frozen_is "+known+")", later+".own", later+".heap", later+".next")
+	at.learn(later+".own", later+".heap", later+".next")
 	_, e := open(c.args[3])
 	return join(fields(append(parts, "then", "λ "+now+" "+later+" "+known+". "+next("C.next", at))...), append([]string{exists}, o.sharedValues(e, at)...)...)
 }

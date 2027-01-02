@@ -17,7 +17,7 @@ import (
 // A closer is a term that may fill a hole. FACTS stands for what is known at
 // the hole, SIZES for the bounds of the slices among the inputs, EQUATIONS for
 // what recursive definitions unfold to, RECORDS for what interface contracts say,
-// GIVEN for the last premise, and STEPS
+// GIVEN for the last premise, KEY for the proof of what orders a mutex, and STEPS
 // for the limit of a call. The kinds are those of the holes that it is for, or
 // none for all.
 type closer struct {
@@ -133,7 +133,7 @@ func Search(p *ir.Program, key string, options Options, check func(worker int, p
 			if strings.Contains(c.term, "GIVEN") && !strings.HasPrefix(last, "given") {
 				continue
 			}
-			if strings.Contains(c.term, "KEY") && !strings.HasPrefix(last, "(frozen_is ") {
+			if strings.Contains(c.term, "KEY") && h.key == "" {
 				continue
 			}
 			if strings.Contains(c.term, "visited") && !defs.visits {
@@ -151,7 +151,7 @@ func Search(p *ir.Program, key string, options Options, check func(worker int, p
 			if s.notes[h.Name].exhausted[c.term] && c != closers[0] {
 				continue
 			}
-			facts, term := h.Facts, strings.NewReplacer("GIVEN", last, "KEY", last, "EQUATIONS", strings.Join(defs.equations, ", "), "RECORDS", strings.Join(records, ", ")).Replace(c.term)
+			facts, term := h.Facts, strings.NewReplacer("GIVEN", last, "KEY", h.key, "EQUATIONS", strings.Join(defs.equations, ", "), "RECORDS", strings.Join(records, ", ")).Replace(c.term)
 			if strings.Contains(term, "SIZES") {
 				facts, term = slices.Concat(facts, sizes), strings.ReplaceAll(term, ", SIZES", "")
 			}

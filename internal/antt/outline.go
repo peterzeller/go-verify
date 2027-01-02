@@ -52,6 +52,7 @@ type Hole struct {
 	Name, Kind string
 	Facts      []string
 	Why        string // the search left it open
+	key        string // proves the values of the fields that order a mutex
 }
 
 // position is the element that a range loop is at.
@@ -162,7 +163,7 @@ func (o *outline) hole(kind string, at place) string {
 	if n := o.holes[kind]; n > 1 {
 		name += strconv.Itoa(n)
 	}
-	o.open = append(o.open, Hole{name, kind, append(slices.Clone(at.facts), o.frozenKeys(kind, at)...), ""})
+	o.open = append(o.open, Hole{Name: name, Kind: kind, Facts: slices.Clone(at.facts), key: o.frozenKey(kind, at)})
 	return "?" + name
 }
 
