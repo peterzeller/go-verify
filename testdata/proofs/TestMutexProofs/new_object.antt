@@ -1,0 +1,21 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Goroutine use Conditions
+from goverify.GV.LockSteps use held_still
+from goverify.GV.Proof use nothing
+use goverify.Generated.F as G
+from std.Path use refl
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (refl,
+      record {
+        guards = deps.0;
+        full = grind only routine;
+        apart = grind only routine;
+        keeps = λ v agrees. record { region = λ _. refl; inv = tt };
+        then = λ now later known. record {
+          owned = λ _ _. nothing;
+          ensures = λ back can. (refl, G.mutex_A'mu_made {locks = now.locks} refl known);
+          pays = held_still later.held λ _. refl;
+        };
+      }))

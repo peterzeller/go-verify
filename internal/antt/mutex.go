@@ -213,7 +213,7 @@ func concurrent(b *strings.Builder, defs *definitions, p *ir.Program, result str
 		name := defs.mutex(d)
 		deps = append(deps, "V.Guards o "+name+"_kind "+name+"_mem "+name)
 	}
-	deps = append(deps, "W.One")
+	deps = append(deps, "L.No_more")
 	define(b, "deps", "C.Calls → Type 1", atom("λ o. "+strings.Join(deps, " × ")))
 	define(b, "program", "Y.Program Args "+result, atom("record {\n    spec = spec_duty;\n"+
 		"    code = record { Vars = Vars; vars = vars; body = body };\n    deps = deps }"))

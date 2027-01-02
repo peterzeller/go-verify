@@ -37,6 +37,7 @@ All supported types use this path. The same loop rule applies when an iteration 
 | Scan the contract file and bind external operations and abstract state to checked Go symbols | [scan.go](../scan.go), [external.go](../external.go), [library.go](../library.go), [methods.go](../methods.go) |
 | Parse contract syntax, bind definitions and check expressions in the relevant scope | [parser.go](../parser.go), [contract.go](../contract.go), [contents.go](../contents.go), [math_types.go](../math_types.go), [generic.go](../generic.go) |
 | Translate statements, match loop annotations and link direct calls | [translate.go](../translate.go), [statements.go](../statements.go), [value_translate.go](../value_translate.go), [assignment.go](../assignment.go), [loops.go](../loops.go), [places.go](../places.go) |
+| Translate mutexes and `go` statements | [mutexes.go](../mutexes.go) |
 | Translate pointers, allocation and growth | [pointers.go](../pointers.go), [allocation.go](../allocation.go) |
 | Find function literals, their contracts and the variables they capture | [literals.go](../literals.go) |
 | Save the arguments of deferred calls and run the calls at each return | [defers.go](../defers.go) |
@@ -129,13 +130,44 @@ A function never assumes that two of these pointers differ, or that a variable h
 
 A program whose `main` has a precondition gets a second function, `package.main`, from [program.go](../program.go). Its precondition says that the variables of all packages that take part exist, are distinct and hold zero. It calls the start of each package, imported ones first, then `main`. So the proof only knows what the package contracts say, and each start gets its permissions from the calls before. `programParts` finds the packages that take part, and `checkProgram` rejects programs in which the order of the starts isn't certain. Both belong to the trusted translation.
 
+## Goroutines
+
+A function is *concurrent* if it locks a mutex, starts a goroutine, calls a concurrent function or speaks of a mutex in its contract. [mutexes.go](../mutexes.go) finds these functions and translates their contracts. All other functions keep the program, the theorem and the proof that they had without goroutines. The model is the same, but a command that other goroutines can see has no run there.
+
+A concurrent function gets a different theorem, `Keeps_` in [Goroutine.antt](../antt/src/GV/Goroutine.antt). It can't say "the body has a run that ends in `w'`", because other goroutines act in between. Instead, it says that the goroutine is `Fine`: each step meets its conditions for everything that others can do meanwhile, and there are finitely many steps.
+
+- **Permissions.** While a goroutine waits for its turn, others can change all memory of which it has no share. So it knows after a `Lock` only what the mutex protects, and what it holds itself.
+- **Mutexes.** `World.locks` says for each location whether a mutex is shared there, with which invariant, arguments and rank. Once shared, this never changes. `World.held` says what the goroutine has locked. `Duty.debts` says what a function has to leave locked or unlocked, so nobody can forget an `Unlock`.
+- **Sharing.** The translator puts a `share` command before the first `go`, call or `return` whose contract needs a shared mutex. It takes the protected permissions away and demands the invariant.
+- **Order.** `mu ordered by id` gives the mutex the rank `MaxInt - id`, and a mutex without an order the rank 0. A goroutine can wait for a mutex only if its rank is below the ranks of all that it holds.
+
+`vc` has conditions for these commands too. `keeps` in `Goroutine.antt` proves that they imply `Keeps_`.
+
+### Why are goroutines safe together?
+
+[Schedule.antt](../antt/src/GV/Schedule.antt) describes a whole program as a list of goroutines and the memory. `Ends` says, for every schedule:
+
+- No goroutine makes an error, such as a read without permission or an `Unlock` of a mutex that it hasn't locked.
+- At each location, the shares of all goroutines add up to at most 1. So there is no data race.
+- Until all goroutines have finished, one of them can go on. So there is no deadlock.
+- This happens after finitely many steps.
+
+[Together.antt](../antt/src/GV/Together.antt) proves it. `together` needs only that each goroutine is `Fine`, and `starts` applies it to a program that begins with one function. `linked` in [Link.antt](../antt/src/GV/Link.antt) shows that functions checked one by one fit together, as long as none of the concurrent ones calls or starts itself through others. None of these proofs uses excluded middle.
+
+### What is trusted about goroutines?
+
+- **Steps.** The model switches between goroutines only at `go`, `Lock`, `Unlock`, calls and returns of concurrent functions. Without data races, Go's memory model makes other interleavings equivalent. antt doesn't check this argument.
+- **The scheduler.** Go has to let each goroutine that can run do so eventually, and give a mutex to somebody who waits for it. This is one assumption for the whole project.
+- **The translation.** It chooses the places where a mutex becomes shared. A wrong place can't hide an error, because the command still takes the permissions. It reads a field that orders a mutex from `World.locks`, which relies on the command that stored it there. The numbers of mutexes and functions are unique only within a package, so no concurrent function can be used from another one.
+- **The program.** `starts` and `linked` are general theorems. The CLI doesn't apply them to a concrete program, but rejects recursion of concurrent functions and checks all functions that one calls. All other code in the program must be verified as well.
+
 ## How to read the model
 
 Start with [World.antt](../antt/src/GV/World.antt) and [Cmd.antt](../antt/src/GV/Cmd.antt). These definitions carry the meaning of a theorem.
 
 | Definitions | What they describe |
 | --- | --- |
-| `World` | The state of the heap: the value and the share at each location, and the next free object identity |
+| `World` | The state of the heap: the value and the share at each location, the next free object identity, and the [mutexes](#goroutines) |
 | `Expr A`, `eval`, `safe`, `Claim` | Expressions of type `A`, their values and when evaluation is allowed. A claim must be safe and evaluate to true. |
 | `Ref`, `Slice`, `Dict` | Typed references. A slice has an object identity, an offset, a length and a capacity. |
 | `Arr n A`, `Iface` | Values without references of their own. An array has `n` items. An interface is empty or holds the name of the dynamic type and the encoded value. |
@@ -281,7 +313,7 @@ For a method, the test adapter emits a Go method expression such as `(*parser).c
 
 The correspondence between Go, contracts and generated syntax, helper linking and the toolchain remain trusted. Typed nodes catch category errors. A reversed comparison or omitted instruction in the translator could still change the meaning. The [trust reduction plan](../specs/soundness-and-scope.md#trust-model) covers this distinction.
 
-The model considers sequential calls at function entry. See [types and updates](values.md) for supported operations, alias restrictions and floating-point assumptions.
+The result concerns a function from its entry, alone or [together with other goroutines](#goroutines). See [types and updates](values.md) for supported operations, alias restrictions and floating-point assumptions.
 
 ## Extending the language
 

@@ -109,6 +109,7 @@ For a method, use the receiver type and method name. Try `./go-verify prove --fu
 | [MoveTwice](examples/values/proofs/MoveTwice.antt) | Two calls to the same writable helper with the updated state passed between them |
 | [Head, Tail and Replace](examples/values/example.goverify) | Read a typed slice, reslice it and update a backing element while returning the previous value |
 | [Overlap, WriteThrough and AppendInPlace](examples/aliases/aliases.go) | [Borrow a region](examples/aliases/aliases.goverify), observe a write through an overlapping view and lend one spare slot to append |
+| [Transfer, Increase and Square](examples/mutexes) | Protect memory with a [mutex](docs/goverify.md#goroutines-and-mutexes), share it between goroutines, and lock two accounts without a deadlock |
 | [Swap, Order, Counter and Boxed](examples/pointers/example.go) | Exchange the values of two separate pointers, allocate objects, take the address of a local variable and call a pointer method on it |
 | [Total, Factorial and Above](examples/closures/closures.go) | Give [function literals](docs/goverify.md#function-literals) their own contracts, change captured variables, call a literal in a loop and from itself |
 | [Map, Sum, Compose and Counter](examples/callbacks/callbacks.go) | State what a [function parameter](docs/goverify.md#contracts-for-function-values) does, pass literals that capture and change variables, and return functions |
@@ -315,9 +316,9 @@ A call into another package of the same module [uses the contract there](docs/go
 
 ## Scope and trust
 
-This is an experimental sequential verifier. A result concerns the selected function at entry under its preconditions. It makes no claim about callers, package initialization, or concurrent interference.
+This is an experimental verifier. A result concerns the selected function at entry under its preconditions. It makes no claim about callers. A function that starts goroutines or locks a mutex is safe together with all other [verified functions](docs/goverify.md#goroutines-and-mutexes). Code outside of the check can still break this, for example if it changes protected memory without the lock.
 
-- Basic types, structs, [pointers](docs/values.md#pointers), slices and maps share the same semantics for branches, indexed loops, slice ranges, helper calls and higher-order contracts. Map iteration, mutual recursion, global state and concurrency are outside the current model.
+- Basic types, structs, [pointers](docs/values.md#pointers), slices and maps share the same semantics for branches, indexed loops, slice ranges, helper calls and higher-order contracts. Mutual recursion and channel operations are outside the current model.
 - The package loader uses `go/packages` to resolve modules and type-check active non-test Go files for one 64-bit build with cgo disabled. Use portable packages. Selected functions with build constraints and platform-specific filenames are unsupported. [Constants](docs/values.md#constants) can be named, local or imported, unless their value may differ between platforms. Imported calls require explicit contracts.
 - `int`, `uint` and `uintptr` are 64-bit words regardless of host. `integer(x) + 1` is exact. `integer(x + 1)` converts after machine addition. Explicit sizes such as `int32` remain unchanged.
 - [The model](antt/README.md#the-parts) is an inductive trace of control steps with pure expression evaluation. Reads require a positive fractional share. Writes require full permission. Proofs treat floating-point operations as [unknown functions](docs/values.md#basic-types).

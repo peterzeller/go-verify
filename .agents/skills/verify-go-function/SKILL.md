@@ -19,6 +19,8 @@ For [multiple results](../../../docs/goverify.md#result-names), give each compon
 
 For [package variables](../../../docs/goverify.md#package-variables-and-initialization), ask for `read(&x)` or `write(&x)` and state in `requires` what the function needs to know about the value. If an `init` function has a precondition, the package needs a `package { ensures ... }` contract, with the name `package` for `--func`.
 
+For [goroutines and mutexes](../../../docs/goverify.md#goroutines-and-mutexes), first say what each mutex protects. Give a function that locks one `waits`, and one that locks two an order with `ordered by`. Start from `examples/mutexes`. Try a variant with a missing `Unlock` and one that uses the memory without the lock: both must fail.
+
 For a safety-only check of a function without a written contract, use `go-verify prove --safety --func NAME DIR` and keep `--safety` when checking the saved proof. Review any open goals. The [project guide](../../../docs/projects.md) explains implicit contracts and coverage.
 
 1. Inspect the Go declaration and body. Identify the inputs, result, mutable state, reads that need bounds and permission, and how each loop terminates. Check the supported operations in the reference.

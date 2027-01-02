@@ -82,7 +82,8 @@ type outline struct {
 	// For a function that other goroutines can see: the places of the callees
 	// in deps, and how many there are before the mutexes
 	program *ir.Program
-	meets   map[string]int
+	meets   map[string]int // the position in deps of the contract of a helper that runs alone
+	duties  map[string]int // and of one that locks a mutex, or that a goroutine runs
 	busy    int
 	proved  map[string]string // the statements of the named loops
 	parts   strings.Builder   // their proofs
@@ -103,7 +104,7 @@ func Outline(p *ir.Program, key string) string {
 
 func outlined(p *ir.Program) (string, []Hole, *definitions) {
 	_, defs := module(p)
-	o := &outline{defs: defs, holes: map[string]int{}, names: map[string]int{}, proved: map[string]string{}, calls: len(guard.Ptr(p).Helpers), program: p, meets: map[string]int{}}
+	o := &outline{defs: defs, holes: map[string]int{}, names: map[string]int{}, proved: map[string]string{}, calls: len(guard.Ptr(p).Helpers), program: p, meets: map[string]int{}, duties: map[string]int{}}
 	for _, l := range defs.loops {
 		if l.outer {
 			o.loops++
@@ -125,11 +126,13 @@ func outlined(p *ir.Program) (string, []Hole, *definitions) {
 	}
 	if p.Concurrent {
 		for id, c := range p.Helpers {
-			if !c.Concurrent && calls(p.Body, id) {
+			// The order in which concurrent prints them
+			if c.Concurrent || slices.Contains(started(p.Body), id) {
+				o.duties[strconv.Itoa(id)] = o.busy
 				o.busy++
 			}
-			o.meets[strconv.Itoa(id)] = o.busy
-			if c.Concurrent || slices.Contains(started(p.Body), id) {
+			if !c.Concurrent && calls(p.Body, id) {
+				o.meets[strconv.Itoa(id)] = o.busy
 				o.busy++
 			}
 		}
@@ -795,9 +798,6 @@ func (o *outline) call(c term, at place, next after) string {
 	meets := "deps"
 	if o.program.Concurrent {
 		meets = o.dep(o.meets[id])
-		if c, _ := strconv.Atoi(id); slices.Contains(started(o.program.Body), c) {
-			meets = o.dep(o.meets[id] - 1)
-		}
 	} else if o.calls > 1 {
 		meets += "." + id
 	}

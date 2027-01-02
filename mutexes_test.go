@@ -138,6 +138,9 @@ func TestMutexProofs(t *testing.T) {
 		{"loop that unlocks", "func F(a *A) { for range 3 { a.mu.Lock(); a.mu.Unlock() } }", ordered + "func F(a *A) { requires shared(&a.mu) waits a.mu loop { invariant true } }", "a.mu.Lock(); a.mu.Unlock()", "a.mu.Lock()"},
 		{"loop while it holds the lock", "func F(a *A) { a.mu.Lock(); for range 3 { a.n++ }; a.mu.Unlock() }", ordered + "func F(a *A) { requires shared(&a.mu) waits a.mu loop { invariant a != nil && write(&a.n) } }", " && write(&a.n)", ""},
 		{"measure of a loop that waits", "func F(a *A) { for i := 0; i < 3; i++ { a.mu.Lock(); a.mu.Unlock() } }", ordered + "func F(a *A) { requires shared(&a.mu) waits a.mu loop { invariant 0 <= i && i <= 3 decreases 3 - i } }", "decreases 3 - i", "decreases 3"},
+		{"new object", "func F() *A { return &A{} }", ordered[:strings.Index(ordered, " mu ordered")] + " }\nfunc F() *A { ensures shared(&result.mu) }", "&A{}", "nil"},
+		{"contract of a mutex without a lock", "func G(n int) int { return n }\nfunc F(a *A) int { return G(1) }", ordered + "func G(n int) int { ensures result == n }\nfunc F(a *A) int { requires shared(&a.mu) ensures result == 1 && shared(&a.mu) }", "G(1)", "G(2)"},
+		{"call and go", "func G(n int) int { return n }\nfunc F() int { go G(1); return G(2) }", "func G(n int) int { requires n > 0 ensures result == n }\nfunc F() int { ensures result == 2 }", "go G(1)", "go G(0)"},
 		{"package variable", variable + "func F() { m.Lock(); n++; m.Unlock() }", "package { m protects write(&n) ensures shared(&m) }\nfunc F() { requires shared(&m) waits m }", "n++; m.Unlock()", "m.Unlock(); n++"},
 		{"function value", "func F(f func()) { go f() }", "contract C for func() { func () { requires true } }\nfunc F(f func()) { requires f is C }", "func () { requires true", "func () { requires false"},
 	} {

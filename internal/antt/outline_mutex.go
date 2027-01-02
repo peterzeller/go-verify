@@ -442,7 +442,7 @@ func (o *outline) share(c term, at place, next after) string {
 	k.proof, k.raw, k.known = known, known, len(at.sync.growth)
 	at.sync.exists = with(at.sync.exists, k.root, exists)
 	if o.defs.mutexes[name].field {
-		k.proof = "(G." + name + "_made refl " + known + ")"
+		k.proof = "(G." + name + "_made {locks = " + now + ".locks} refl " + known + ")"
 	}
 	at.sync.shared = append(slices.Clip(at.sync.shared), k)
 	at.learn(later+".own", later+".heap", later+".next")
@@ -520,7 +520,7 @@ func (o *outline) spawn(c term, at place, next after) string {
 	at.moved(after, started)
 	at.sync.agrees = "(held_still " + started + ".held " + orSame(at.sync.agrees) + ")"
 	at.learn(started+".own", started+".part", started+".heap", started+".next")
-	return join(fields("meets", o.dep(o.meets[id]), "lent", lent, "requires", "λ lent "+now+" "+can+" "+later+". "+waits,
+	return join(fields("meets", o.dep(o.duties[id]), "lent", lent, "requires", "λ lent "+now+" "+can+" "+later+". "+waits,
 		"pays", "λ _ _ _. refl", "then", "λ "+after+" "+started+". "+next("C.next", at)), safe...)
 }
 
@@ -555,7 +555,7 @@ func (o *outline) act(c term, at place, next after) string {
 	at.sync.shared, at.sync.exists = inside.sync.shared, inside.sync.exists
 	at.sync.agrees = o.owing(o.defs.owes[callee], inside, &at, done+".held", agrees)
 	at.learn(done+".ensures", done+".full", done+".pos", done+".frame.heap", done+".frame.own", done+".frame.next", done+".apart")
-	return join(fields("meets", o.dep(o.meets[id]), "lent", lent, "requires", requires,
+	return join(fields("meets", o.dep(o.duties[id]), "lent", lent, "requires", requires,
 		"then", "λ "+result+" "+now+" _ _ "+done+". "+o.command(rest, at, next)), safe...)
 }
 

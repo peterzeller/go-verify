@@ -10,6 +10,10 @@ from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
+-- The end of the list of contracts and invariants that a program relies on
+abbrev pub No_more : Type 1
+No_more = Unit
+
 -- ── What a contract says
 
 abbrev pub Mutexes : Type 0

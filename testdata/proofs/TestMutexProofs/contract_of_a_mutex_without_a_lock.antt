@@ -1,0 +1,20 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Goroutine use Conditions
+from goverify.GV.LockSteps use held_still, same_locks
+from goverify.GV.Proof use nothing, nothing_lent
+use goverify.Generated.F as G
+from std.Path use refl
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. tt),
+    λ requires. record {
+      meets = deps.0;
+      lent = nothing_lent;
+      requires = λ _ _. tt;
+      then = λ r later _ _ returned. record {
+        owned = λ _ _. nothing;
+        ensures = λ back can. (grind only (routine, returned.ensures), (requires.0,
+            G.mutex_A'mu_stays (same_locks returned.frame.locks) requires.1));
+        pays = held_still returned.frame.held λ _. refl;
+      };
+    })
