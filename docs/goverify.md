@@ -1273,12 +1273,87 @@ Here, `mu` is shared before the first `go`. An `x++` after it would be a data ra
 
 ### Start a goroutine
 
-`go f(x)` evaluates the arguments first. It needs the precondition of `f`, and hands over all permissions that `f` asks for. They don't come back, not even those of `borrows`, because nobody knows when the goroutine ends. For the same reason, what `f` ensures is lost. `f` can be a function, a method, a [function literal](#function-literals) or a [function value](#contracts-for-function-values).
+`go f(x)` evaluates the arguments first. It needs the precondition of `f`, and hands over all permissions that `f` asks for. They don't come back, not even those of `borrows`, because nobody knows when the goroutine ends. For the same reason, what `f` ensures is lost. A [wait group](#wait-for-goroutines) changes both. `f` can be a function, a method, a [function literal](#function-literals) or a [function value](#contracts-for-function-values).
+
+### Wait for goroutines
+
+With a `sync.WaitGroup`, a function gets memory back from the goroutines that it starts. What a goroutine borrows returns at `wg.Wait()`, together with what it ensures. The [examples](../examples/tasks) fill a slice in parallel and compute several results at once.
+
+```go
+func Fill(xs []int, v int) {
+	var wg sync.WaitGroup
+	mid := len(xs) / 2
+	wg.Go(func() { fill(xs[:mid], v) })
+	fill(xs[mid:], v)
+	wg.Wait()
+}
+```
+
+```text
+func Fill(xs []int, v int) {
+    borrows write(xs)
+    ensures forall i in 0..len(xs) { xs[i] == v }
+
+    func 1() {
+        requires 0 <= mid && mid <= len(xs)
+        borrows write(xs[:mid])
+        ensures forall i in 0..mid { xs[i] == v }
+    }
+}
+```
+
+Until `wg.Wait()`, `Fill` can use only the second half. If the halves overlapped, `fill(xs[mid:], v)` would have no permission for the common element. `wg.Go` needs Go 1.25 or later.
+
+**In a loop**, the invariant says what the function still has and what it will get. `after(&wg, P)` means that `P` holds as soon as all goroutines started so far are done. `P` can include permissions.
+
+```text
+loop 1 as n {
+    invariant write(ys[n:])
+    invariant after(&wg, forall i in 0..n { ys[i] == xs[i] * xs[i] })
+}
+```
+
+Without a permission in `P`, the invariant still counts what the function borrowed as coming back. For a slice that the function allocated, write `after(&wg, write(ys) && ...)`. To compare with memory that no goroutine has, use `old(xs[i])`, as in [Doubled](../examples/tasks/workers/workers.goverify).
+
+**With `Add`, `go` and `Done`**, the goroutine reports that it is done. `completion(wg, P)` in its `requires` clause says what holds then. It replaces `ensures`, and what `borrows` lends goes back at the same time.
+
+```go
+func set(x *int, v int, wg *sync.WaitGroup) {
+	defer wg.Done()
+	*x = v
+}
+```
+
+```text
+func set(x *int, v int, wg *sync.WaitGroup) {
+    borrows write(x)
+    requires x != nil && completion(wg, *x == v)
+}
+```
+
+| Clause or formula | Meaning |
+| --- | --- |
+| `after(&wg, P)` | `P` holds when the goroutines started so far are done. It stands in loop invariants. |
+| `completion(wg, P)` | `P` holds when the goroutine calls `wg.Done()`. It stands in `requires`, alone or under `&&`. |
+| `credits(&wg)` | How many goroutines `wg.Add` has announced and the function hasn't started yet. It stands in loop invariants. |
+
+Write `&wg` for a variable `var wg sync.WaitGroup`, and `wg` for a pointer.
+
+Each `go` statement with such a goroutine needs a credit, and `Wait` needs `credits(&wg) == 0`. Otherwise, `Done` would panic or `Wait` would block forever. A loop that calls `wg.Add(1)` before each `go` needs no invariant about it, because `credits(&wg) == 0` is the default.
+
+These rules keep the check simple:
+
+- `wg` is a local variable, declared at the top level of the function that starts the goroutines and waits for them. A function has one wait group.
+- `wg.Done()` is the last thing that a goroutine does. Write `defer wg.Done()` before any other deferred call and any `return`, or `wg.Done()` as the last statement.
+- A function that calls `wg.Done()` can only run in a `go` statement.
+- `Wait` needs that the function has unlocked every mutex that it locked. Otherwise, a goroutine could wait for one of them. While goroutines run, the function can lock and unlock mutexes, as in [Count](../examples/tasks/tally/tally.go).
+- A function that waits for goroutines can't be called while the caller holds a mutex.
 
 ### Why nobody waits forever
 
 - **Every lock is unlocked.** A function has to unlock what it locked on each path, also in a [deferred call](#deferred-calls), unless it ensures `held(…)`.
 - **The order rules out circles.** A function can wait for a mutex only if each mutex that it holds comes earlier in the order. In particular, it can't lock a mutex twice. A mutex without `ordered by` comes last, so you can't hold two of them at once.
+- **Goroutines never wait in a circle.** A function waits only for goroutines that it started itself, and it holds no mutex meanwhile.
 - **Every goroutine ends.** Loops need a [measure](#loops) as always. What a mutex protects can change at any time, so a measure can't rely on it.
 
 [Transfer](../examples/mutexes/account/account.go) locks two accounts. It compares the ids to lock the smaller one first. A field that orders a mutex never changes once the mutex is shared, so everybody can read it without a lock.
@@ -1287,14 +1362,17 @@ Without `waits`, a function waits for nothing that its caller could notice. A ca
 
 ### What isn't supported with goroutines
 
-- `sync.WaitGroup`, `sync.RWMutex`, `sync.Cond`, `sync.Once`, `TryLock`, atomics, channel operations and `select`
+- `sync.RWMutex`, `sync.Cond`, `sync.Once`, `TryLock`, atomics, channel operations and `select`
 - Goroutines that run forever
 - A mutex behind a pointer in a package variable, a field or a slice, such as `var mu = &sync.Mutex{}`. Parameters and local variables can be pointers to a mutex.
 - A mutex in an embedded struct, and locks of another package. A package can't call a function of another one that locks a mutex or starts a goroutine.
 - A recursive function that locks or starts a goroutine
 - Functions that lock or start a goroutine behind an [interface contract](#interface-contracts) or a [contract for function values](#contracts-for-function-values)
+- A wait group in a field, a package variable, a slice or a block, passed to a function without `go`, or used by more than one function that starts goroutines
+- `wg.Done()` before the end of a goroutine, such as in a worker that handles several jobs
+- More than 2,147,483,647 goroutines of a wait group at the same time. `sync.WaitGroup` can't count them and panics. The check doesn't notice that for `wg.Go`.
 - `protects` with a claim about another mutex, such as `shared(&next.mu)`
-- `go-verify test` for functions whose contract speaks of a mutex. It also doesn't notice data races.
+- `go-verify test` for functions whose contract speaks of a mutex, or that call `wg.Done()`. It also doesn't notice data races.
 
 ## Contracts across packages
 

@@ -143,6 +143,19 @@ A concurrent function gets a different theorem, `Keeps_` in [Goroutine.antt](../
 
 `vc` has conditions for these commands too. `keeps` in `Goroutine.antt` proves that they imply `Keeps_`.
 
+### Wait groups
+
+A goroutine that its function waits for is a *task*. [waitgroups.go](../waitgroups.go) translates `wg.Go(f)` to `start_task` and `wg.Wait()` to `wait_all`. Both are in [Tasks.antt](../antt/src/GV/Tasks.antt), which builds them from two commands that other goroutines can see:
+
+- **`task`** starts the goroutine. Each task has an object of its own, its *token*, which works like a mutex that the task has locked from the start. `World.locks` says for the token which memory the task will give back and what it promises.
+- **`await`** waits until the token is free, which is when the task has ended. Then it takes the memory.
+
+The function keeps the list of its tasks in a variable that only the model has. `World.out` says which shares the tasks will give back, so the contract of a loop can count them. `after(&wg, P)` means that `P` holds in each later world in which all tasks of the list are done. `Along` says that the function still has, or gets back, everything it borrowed.
+
+`go f(&wg)` with a `wg.Done()` in `f` becomes the same `task`. The translator checks that `wg.Done()` is the last step, so the end of the function stands for it. The postcondition is what `completion(wg, P)` says. A second variable counts the credits. `wg.Add(n)` checks that the count stays between 0 and 2,147,483,647 and adds `n`, each `go` subtracts one, and `wg.Wait()` checks that none is left.
+
+**Order.** The token of a task has a rank like a mutex. All tokens come after all mutexes, and a task that starts tasks itself comes after them. A goroutine that waits must hold only what comes later. This holds for its own token, but not for a mutex. So a function can't wait for its tasks while it or its caller holds a mutex.
+
 ### Why are goroutines safe together?
 
 [Schedule.antt](../antt/src/GV/Schedule.antt) describes a whole program as a list of goroutines and the memory that they share. At any time, any goroutine can take the next step, and each statement is a step of its own. This machine defines data races without permissions, as the [Go memory model](https://go.dev/ref/mem) does: two accesses to the same location, at least one of them a write, and none of them [happened before](https://go.dev/ref/mem#model) the other one.
@@ -151,7 +164,7 @@ To decide that, it keeps what [FastTrack](https://www.cs.williams.edu/~freund/pa
 
 - **Each goroutine has a clock.** It says up to which moment the goroutine knows the steps of every goroutine, itself included.
 - **Each location has its accesses:** who read or wrote it, and at which moment.
-- **`go` and `Unlock` pass on a clock.** The new goroutine starts with the clock of the one that started it. Who locks a mutex learns everything that was known at the earlier unlocks. After both, the goroutine is at a new moment that the others don't know.
+- **`go` and `Unlock` pass on a clock.** The new goroutine starts with the clock of the one that started it. Who locks a mutex learns everything that was known at the earlier unlocks. In the same way, `wg.Wait()` learns what each task knew at its end. After `go`, `Unlock` and the end of a task, the goroutine is at a new moment that the others don't know.
 
 `Reading` and `Writing` say that a step is no race. All earlier writes to what it reads, and all earlier accesses to what it writes, are known. A goroutine that reads without knowing all writes can also see any other value.
 
@@ -161,15 +174,16 @@ To decide that, it keeps what [FastTrack](https://www.cs.williams.edu/~freund/pa
 - Until all goroutines have finished, one of them can go on. So there is no deadlock.
 - This happens after finitely many steps.
 
-[Together.antt](../antt/src/GV/Together.antt) proves it. `together` needs only that each goroutine is `Fine`, and `starts` applies it to a program that begins with one function. Permissions are only the way to prove it. Who has a share of a location knows all writes to it. Who has it alone also knows all reads. Shares move to another goroutine only with a `go` or through a mutex, and these pass on the clock as well.
+[Together.antt](../antt/src/GV/Together.antt) proves it. `together` needs only that each goroutine is `Fine`, and `starts` applies it to a program that begins with one function. Permissions are only the way to prove it. Who has a share of a location knows all writes to it. Who has it alone also knows all reads. Shares move to another goroutine only with a `go`, through a mutex or at the end of a task, and these pass on the clock as well.
 
 `linked` in [Link.antt](../antt/src/GV/Link.antt) shows that functions checked one by one fit together, as long as none of the concurrent ones calls or starts itself through others. None of these proofs uses excluded middle. [Race.antt](../testdata/antt/Race.antt) tests the definition of a race. There, a program that writes `*l` in two goroutines is an error, even if both claim the whole permission.
 
 ### What is trusted about goroutines?
 
 - **Accesses.** An expression in the model reads a location where it asks for a share of it. The translator has to ask at each load, which sequential code relies on, too. `reads` and `writes` in `Thread.antt` collect these accesses.
-- **Steps.** A statement makes all its accesses at one moment. A call of a function that isn't concurrent is one step, and it accesses everything that its contract lends to it. The clocks change only at `go` and `Unlock`, and grow at `Lock`, so smaller steps have the same races. antt doesn't check this argument.
+- **Steps.** A statement makes all its accesses at one moment. A call of a function that isn't concurrent is one step, and it accesses everything that its contract lends to it. The clocks change only at `go`, `Unlock` and the end of a task, and grow at `Lock` and `wg.Wait()`, so smaller steps have the same races. antt doesn't check this argument.
 - **Go's guarantee.** A program without data races behaves as if its goroutines took turns. The Go memory model promises that, and the theorem is about such runs.
+- **Wait groups.** The model has tasks instead of the counter of a `sync.WaitGroup`. The translator makes sure that they agree: nobody else can use the group, `wg.Done()` is the last step of a goroutine, and `wg.Wait()` comes when all announced goroutines have started. For `wg.Go`, antt doesn't check that fewer than 2,147,483,648 tasks run at once. More would make the counter overflow and panic.
 - **Object numbers.** The machine reserves numbers for the objects that a goroutine allocates before its next step that others can see. They are only names. A Go program can't see them.
 - **The scheduler.** Go has to let each goroutine that can run do so eventually, and give a mutex to somebody who waits for it. This is one assumption for the whole project.
 - **The translation.** It chooses the places where a mutex becomes shared. A wrong place can't hide an error, because the command still takes the permissions. It reads a field that orders a mutex from `World.locks`, which relies on the command that stored it there. From then on, a write to the mutex or to such a field is a race. The numbers of mutexes and functions are unique only within a package, so no concurrent function can be used from another one.

@@ -21,6 +21,8 @@ For [package variables](../../../docs/goverify.md#package-variables-and-initiali
 
 For [goroutines and mutexes](../../../docs/goverify.md#goroutines-and-mutexes), first say what each mutex protects. Give a function that locks one `waits`, and one that locks two an order with `ordered by`. Start from `examples/mutexes`. Try a variant with a missing `Unlock` and one that uses the memory without the lock: both must fail.
 
+For a [`sync.WaitGroup`](../../../docs/goverify.md#wait-for-goroutines), give each goroutine a contract that borrows exactly the memory it uses, and describe its result with `ensures`, or with `completion` if it calls `wg.Done()`. A loop that starts goroutines needs an invariant with `after`. Start from `examples/tasks`. Try a variant without `wg.Wait()` and one in which two goroutines write the same element: both must fail.
+
 For a safety-only check of a function without a written contract, use `go-verify prove --safety --func NAME DIR` and keep `--safety` when checking the saved proof. Review any open goals. The [project guide](../../../docs/projects.md) explains implicit contracts and coverage.
 
 1. Inspect the Go declaration and body. Identify the inputs, result, mutable state, reads that need bounds and permission, and how each loop terminates. Check the supported operations in the reference.

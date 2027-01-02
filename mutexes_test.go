@@ -141,6 +141,8 @@ func TestMutexErrors(t *testing.T) {
 func TestMutexSamples(t *testing.T) {
 	dir := fixture(t, filepath.Join("mutexes", "counter"))
 	expect(t, unsupported, "can't set up a mutex that other goroutines use", func() { run([]string{"test", "--func", "Increase", dir}) })
+	tasks := fixture(t, filepath.Join("tasks", "workers"))
+	expect(t, unsupported, "calls Done of a sync.WaitGroup", func() { run([]string{"test", "--func", "set", tasks}) })
 	expect(t, verified, "", func() { run([]string{"test", "--func", "Twice", dir}) })
 }
 

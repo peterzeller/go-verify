@@ -53,6 +53,9 @@ func (s *source) adapter(b *binding) *property.Adapter {
 	if b.d.block != nil || b.fn == nil {
 		fail(unsupported, b.d.name.pos, "native property testing can't sample what an interface contract says")
 	}
+	if len(s.doneCalls(b.fn)) != 0 {
+		fail(unsupported, b.d.name.pos, "native property testing can't run a function that calls Done of a sync.WaitGroup. Test the function that starts it")
+	}
 	if len(b.opaqueInputs()) != 0 {
 		fail(unsupported, b.d.name.pos, "native property testing cannot construct opaque inputs")
 	}

@@ -38,7 +38,7 @@ package pkg
 // gobra-diff[contract]: Gobra has `invariant (offset == 0 ? acc(wg.WaitGroupP(),1/2) : acc(wg.WaitGroupStarted(),1/2))`.
 // gobra-diff[measure]: `decreases integer(workers) - i`.
 // gobra-diff[measure]: `decreases integer(len(s)) - offset`.
-// TODO needs an `extern func` contract for sync.Add.
+// TODO go-verify doesn't support channels, and a goroutine can only call wg.Done() once, when it ends.
 func SearchReplace(s []int, x int, y int) {
     borrows write(s)
     ensures forall i in 0..len(s) { ((old(s[i]) == x) implies s[i] == y) && (!(old(s[i]) == x) implies s[i] == old(s[i])) }

@@ -110,6 +110,7 @@ For a method, use the receiver type and method name. Try `./go-verify prove --fu
 | [Head, Tail and Replace](examples/values/example.goverify) | Read a typed slice, reslice it and update a backing element while returning the previous value |
 | [Overlap, WriteThrough and AppendInPlace](examples/aliases/aliases.go) | [Borrow a region](examples/aliases/aliases.goverify), observe a write through an overlapping view and lend one spare slot to append |
 | [Transfer, Increase and Square](examples/mutexes) | Protect memory with a [mutex](docs/goverify.md#goroutines-and-mutexes), share it between goroutines, and lock two accounts without a deadlock |
+| [Fill, Squares, Pair and Count](examples/tasks) | Split work between goroutines and [wait for them](docs/goverify.md#wait-for-goroutines) with `wg.Go` or with `Add`, `go` and `Done` |
 | [Swap, Order, Counter and Boxed](examples/pointers/example.go) | Exchange the values of two separate pointers, allocate objects, take the address of a local variable and call a pointer method on it |
 | [Total, Factorial and Above](examples/closures/closures.go) | Give [function literals](docs/goverify.md#function-literals) their own contracts, change captured variables, call a literal in a loop and from itself |
 | [Map, Sum, Compose and Counter](examples/callbacks/callbacks.go) | State what a [function parameter](docs/goverify.md#contracts-for-function-values) does, pass literals that capture and change variables, and return functions |
