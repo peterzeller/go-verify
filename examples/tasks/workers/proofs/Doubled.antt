@@ -132,7 +132,7 @@ conditions w q args o start deps = ((tt, λ _. tt),
             let (i≤n, (steady, (all, (owns, (credits_, (part_, (_, (returns, doubled)))))))) =
               here.invariant in
             (omega (wrap, credits_, at_end args.xs test i≤n, requires.1), nothing_asked,
-              waits_along G.spec_duty args G.group deps.1 start requires.0 all refl (λ _ _ _. refl)
+              waits_along G.spec_duty args G.group deps.1 start requires.0 all steady.held refl (λ _ _ _. refl)
                 λ end waited whole.
                   let back_ys = returns_done waited returns in
                   let same_x : (i : ℕ)
@@ -164,5 +164,5 @@ conditions w q args o start deps = ((tt, λ _. tt),
                                   ap (mul (lit 2)) (
                                     at_kept mem_bits {w = w} {now = settled end back} args.xs i
                                       (same_x i i<n))))));
-                    pays = λ m. ap (λ f. f m) whole.held;
+                    pays = λ m. ap (λ f. f m) waited.held ∙ steady.held m;
                   }))))

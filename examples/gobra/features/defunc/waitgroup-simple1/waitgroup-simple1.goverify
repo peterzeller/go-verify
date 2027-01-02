@@ -5,7 +5,6 @@ package pkg
 import "sync"
 
 // gobra-diff[measure]: `decreases integer(n) - i`.
-// TODO needs an `extern func` contract for sync.Add.
 func spawnThreads(n int) {
     requires n >= 0
     loop {
@@ -13,20 +12,19 @@ func spawnThreads(n int) {
         invariant i <= n
         decreases integer(n) - i
     }
-    // TODO gobra[permission]: wg.Init()
-    // TODO gobra[permission]: wg.GenerateTokenAndDebt(PredTrue{})
-    // TODO gobra[permission]: wg.Start(1/2, PredTrue{})
+    // gobra-note[permission]: wg.Init()
+    // gobra-note[permission]: wg.GenerateTokenAndDebt(PredTrue{})
+    // gobra-note[permission]: wg.Start(1/2, PredTrue{})
     // gobra-note[permission]: invariant acc(wg.WaitGroupP(), 1 / 2)
     // gobra-note[permission]: invariant acc(wg.WaitGroupStarted(), 1 / 2)
     // gobra-note[permission]: invariant !wg.WaitMode()
     // gobra-note[permission]: invariant acc(wg.Token(PredTrue{}), (i + 1) / 1)
-    // TODO gobra[permission]: wg.SetWaitMode(1/2, 1/2)
+    // gobra-note[permission]: wg.SetWaitMode(1/2, 1/2)
 }
 
-// TODO needs an `extern func` contract for sync.Done.
 func worker(id int, wg *sync.WaitGroup) {
+    requires completion(wg, true)
     // gobra-note[ghost parameter]: P pred
-    // TODO gobra[permission]: requires P()
-    // TODO gobra[permission]: requires wg.UnitDebt(P)
-    // TODO gobra[permission]: wg.PayDebt(P)
+    // gobra-diff[contract]: Gobra has `requires P()` and `requires wg.UnitDebt(P)`, and every caller passes `PredTrue{}`, so `completion(wg, true)` says the same.
+    // gobra-note[permission]: wg.PayDebt(P)
 }

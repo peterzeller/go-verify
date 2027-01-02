@@ -134,7 +134,7 @@ conditions w q args o start deps = ((tt, λ _. tt),
                       i (rw (← at.next.0) i<n))))))
         λ now u here test.
           let (i≤n, (steady, (all, (owns, (_, squares))))) = here.invariant in
-          waits_along G.spec_duty args G.group deps.1 start requires.0 all refl (λ _ _ _. refl)
+          waits_along G.spec_duty args G.group deps.1 start requires.0 all steady.held refl (λ _ _ _. refl)
             λ end waited whole. record {
               owned = λ _ _. all_back start whole;
               ensures = λ back can i i<n.
@@ -153,5 +153,5 @@ conditions w q args o start deps = ((tt, λ _. tt),
                             (at_kept mem_bits {w = seen end} {now = settled end back} args.xs i
                               refl)
                             refl))));
-              pays = λ m. ap (λ f. f m) whole.held;
+              pays = λ m. ap (λ f. f m) waited.held ∙ steady.held m;
             })

@@ -73,7 +73,8 @@ conditions w q args o start deps = ((tt, λ _. tt),
                     let all =
                       along_call all returned.frame returned.valid (grind only routine)
                         λ t e. grind only routine in
-                    waits_along G.spec_duty args G.group deps.2 start requires.0 all refl
+                    waits_along G.spec_duty args G.group deps.2 start requires.0 all
+ (λ m. ap (λ f. f m) (returned.frame.held ∙ run.held)) refl
                       (λ _ _ _. refl)
                       λ end waited whole.
                         let first =
@@ -113,6 +114,6 @@ conditions w q args o start deps = ((tt, λ _. tt),
                           ensures = λ back can i i<n. ((omega i<n,
                                 can (elem args.xs i) (B.or-false _ ∙ in_region args.xs i i<n)),
                               at_kept mem_bits args.xs i refl ∙ halves i i<n (dec_lt i k));
-                          pays = λ m. ap (λ f. f m) whole.held;
+                          pays = λ m. ap (λ f. f m) (waited.held ∙ returned.frame.held ∙ run.held);
                         };
               })))

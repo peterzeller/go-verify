@@ -1065,7 +1065,7 @@ var vocabulary = []struct{ module, names string }{
 	{"goverify.GV.Facts", "dec_enc eqb_nat"},
 	{"goverify.GV.Locks", "frozen_is"},
 	{"goverify.GV.LockSteps", "below_by can_wait held_again held_still held_through holds_last locked_more more not_in returned_last same_locks settled_less settled_more settled_none settled_still under_less under_more under_none under_still unlocked unlocked_last"},
-	{"goverify.GV.Gather", "all_back along_alloc along_call along_start along_store along_task before done_before done_call done_new holds_back lends not_task starts_one waits_along"},
+	{"goverify.GV.Gather", "all_back along_alloc along_call along_given along_locked along_start along_store along_task before done_before done_call done_new holds_back lends not_task settled_start starts_one task_waits under_start waits_along"},
 	{"goverify.GV.Interface", "it_holds"},
 	{"goverify.GV.Maps", "lookup"},
 	{"goverify.GV.Parts", "parts placed"},

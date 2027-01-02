@@ -58,7 +58,8 @@ conditions w q args o start deps = ((tt, λ _. tt),
                 λ now2 lent due run2.
                   let both_run = along_task one_runs run2 λ l r n. grind routine in
                   (omega wrap, nothing_asked,
-                    waits_along G.spec_duty args G.group deps.2 start requires.0 both_run refl
+                    waits_along G.spec_duty args G.group deps.2 start requires.0 both_run
+ (λ m. ap (λ f. f m) (run2.held ∙ run.held)) refl
                       (λ _ _ _. refl)
                       λ end waited whole.
                         let b_set = done_new run2 {v = end} (λ _ _ _ k. k) waited.finished in
@@ -82,5 +83,5 @@ conditions w q args o start deps = ((tt, λ _. tt),
                             owned = λ _ _. all_back start whole;
                             ensures = λ back can.
                                 (grind only (routine, a_set), grind only (routine, b_set));
-                            pays = λ m. ap (λ f. f m) whole.held;
+                            pays = λ m. ap (λ f. f m) (waited.held ∙ run2.held ∙ run.held);
                           })))))))

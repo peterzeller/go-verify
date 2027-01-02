@@ -143,7 +143,6 @@ pub record Along (entry : World) (keeps : Access) (ts : List ℕ) (now : World) 
   pub open_ : Open entry ts now
   pub valid : Valid now
   pub next : entry.next ≤ now.next
-  pub held : now.held ≡ entry.held
   pub locks : Grows entry.locks now.locks
   pub old : (l : Loc) → A.any keeps l ≡ true → l.0 < entry.next
   pub some_ : (l : Loc) → A.any keeps l ≡ true → 𝟘 <ᵠ entry.own l

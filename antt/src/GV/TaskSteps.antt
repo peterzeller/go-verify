@@ -113,7 +113,7 @@ mod _ {entry : World} {next : ℕ} {locks : Mutexes} {own : Shares} where
       go false g e k =
           S.trans (k e) (S.sum_snd_less (due_at (locks (token u)) l) (owed locks ts l) low_)
 
-  owed_grows : {now : Mutexes} (ts : List ℕ)
+  pub owed_grows : {now : Mutexes} (ts : List ℕ)
       → ((t : ℕ) → listed ts t ≡ true → Running entry next locks own t)
       → Grows locks now
       → (l : Loc) → owed now ts l ≡ owed locks ts l

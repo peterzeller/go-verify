@@ -62,8 +62,33 @@ func (o *outline) startGathering(at *place) string {
 func (o *outline) stepped(at *place, along string, step taskStep) {
 	at.tasks.along, at.tasks.valid = along, at.valid
 	at.tasks.steps = append(slices.Clip(at.tasks.steps), step)
-	at.sync.agrees = "(λ m. ap (λ f. f m) " + along + ".held)"
 	at.learn("not_task " + along)
+}
+
+// keepsTasks follows a step of other goroutines that is no task. The proof step
+// says how the shares changed. It returns the line that names the new proof.
+func (o *outline) keepsTasks(at *place, before place, step string) string {
+	if !o.gathers() || before.tasks.along == "" || before.tasks.valid != before.valid {
+		return ""
+	}
+	growth := at.sync.growth[len(at.sync.growth)-1]
+	all := o.fresh("all")
+	spared := func(none bool, binders string) string {
+		if none {
+			return "(λ " + binders + ". absurd cc)"
+		}
+		return "(λ " + binders + ". " + o.hole("spared", before) + ")"
+	}
+	mine := spared(o.none("spec_keeps"), "l e")
+	proof := ""
+	switch step {
+	case "locked":
+		proof = "along_locked " + before.tasks.along + " " + strings.TrimSuffix(growth, ".locks") + " " + mine
+	case "given":
+		proof = "along_given " + before.tasks.along + " " + strings.TrimSuffix(growth, ".locks") + " " + mine + " " + spared(before.known[o.tasksVar()] == "[]", "t e")
+	}
+	o.stepped(at, all, taskStep{along: before.tasks.along, world: before.world, growth: growth})
+	return "\nlet " + all + " = " + proof + " in\n"
 }
 
 // startTask follows wg.Go(f).
@@ -83,8 +108,9 @@ func (o *outline) startTask(c term, at place, next after) string {
 	only := o.hole("only", at)
 	steps := "starts_one {ps = G.promises} " + o.honest() + " " + along + ".open_ " + along + ".valid " + along + ".next\n  " + indent(task, 2)
 	list := o.tasksVar()
-	before, tasks := at.nextID(), at.known[list]
+	before, tasks, agrees := at.nextID(), at.known[list], orSame(at.sync.agrees)
 	at.moved(now, run)
+	at.sync.agrees = "(held_still " + run + ".held " + agrees + ")"
 	at.set(list, "")
 	if before != "" && tasks != "" {
 		at.set(list, "("+before+" ∷ "+tasks+")")
@@ -110,14 +136,16 @@ func (o *outline) lending(id, along string, args map[string]string, at place) st
 		outside = o.hole("outside", at)
 	}
 	first := inside
-	first.learn("first.heap", "first.own")
+	now, kept := o.fresh("now"), o.fresh("first")
+	first.sync.growth, first.sync.task = append(slices.Clip(at.sync.growth), kept+".locks"), kept
+	first.learn(kept+".heap", kept+".own")
 	after := inside
 	after.learn("z.old", "z.new", "z.lent", "z.shows", "z.owns", "done_")
 	after.set("result", "tt")
 	return fields("meets", o.dep(o.duties[id]), "told", o.honest()+strings.Repeat(".1", promise)+".0", "order", "before "+depth+" requires.0 omega",
 		"apart", o.hole("apart", at), "full", o.hole("full", at), "part", o.hole("part", at), "outside", outside,
 		"same_", same, "stays", stays,
-		"requires", "λ now first. "+o.says(o.body(callee+"_pre"), first, "requires"),
+		"requires", "λ "+now+" "+kept+". "+o.says(o.body(callee+"_pre"), first, "requires"),
 		"ensures", "λ old now v v' z done_. "+o.says(o.body(callee+"_post"), after, "promised"))
 }
 
@@ -141,13 +169,18 @@ func (o *outline) waitTasks(at place, next after) string {
 	}
 	end, waited, all := o.fresh("end"), o.fresh("waited"), o.fresh("whole")
 	lets, facts := o.promised(at, end, waited+".locks", waited+".finished")
+	agrees := orSame(at.sync.agrees)
+	if len(at.sync.steps) > 0 {
+		agrees = o.hole("held", at) // it can't wait while it holds another mutex
+	}
 	at.moved(end, waited)
+	at.sync.agrees = "(held_still " + waited + ".held " + agrees + ")"
 	o.stepped(&at, all, taskStep{})
 	at.tasks.steps, at.tasks.after = nil, nil
 	at.set(o.tasksVar(), "[]")
 	at.learn(facts...)
 	at.learn(waited+".own", waited+".heap", waited+".next")
-	return "waits_along G.spec_duty args G.group " + o.honest() + " start requires.0 " + along + " refl " + fixed +
+	return "waits_along G.spec_duty args G.group " + o.honest() + " start requires.0 " + along + " " + agrees + " refl " + fixed +
 		"\n  λ " + end + " " + waited + " " + all + ".\n  " + indent(lets+next("C.next", at), 2)
 }
 

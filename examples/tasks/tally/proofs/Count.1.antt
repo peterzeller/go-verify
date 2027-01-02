@@ -1,0 +1,16 @@
+from goverify.GV.Goroutine use Conditions
+from goverify.GV.Proof use nothing, nothing_lent
+use goverify.Generated.examples_tasks_tally_Count_2e1 as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. (tt, λ _. (tt, λ _. tt))),
+    λ requires. record {
+      meets = deps.0;
+      lent = nothing_lent;
+      requires = λ lent can. (requires.1.1.0, (requires.1.0, (requires.1.1.0, requires.1.1.1)));
+      then = λ r now _ _ done. record {
+        owned = λ _ _. nothing;
+        ensures = λ _ _. tt;
+        pays = done.held;
+      };
+    })

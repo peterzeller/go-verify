@@ -86,7 +86,7 @@ conditions w q args o start deps = ((tt, λ _. tt),
                 continues (holds_back start all) (omega (wrap, requires.1, i≥0, test, args.xs.fits))
                   (omega (wrap, requires.1, i≥0, test, args.xs.fits))
                   (record {
-                    held = λ m. ap (λ f. f m) all.held;
+                    held = λ m. ap (λ f. f m) run.held ∙ steady.held m;
                     locks = more steady.locks run.locks;
                   },
                     (all,
@@ -118,7 +118,7 @@ conditions w q args o start deps = ((tt, λ _. tt),
         λ now u here test.
           let (steady, (all, (owns, (i≥0, (part_, (_, filled)))))) = here.invariant in
           (omega wrap, nothing_asked,
-            waits_along G.spec_duty args G.group deps.1 start requires.0 all refl (λ _ _ _. refl)
+            waits_along G.spec_duty args G.group deps.1 start requires.0 all steady.held refl (λ _ _ _. refl)
               λ end waited whole. record {
                 owned = λ _ _. all_back start whole;
                 ensures = λ back can j j<n.
@@ -128,5 +128,5 @@ conditions w q args o start deps = ((tt, λ _. tt),
                     ((j<n, can (elem args.xs j) (grind only (routine, in_region args.xs j j<n))),
                       at_kept mem_bits {w = seen end} {now = settled end back} args.xs j refl
                         ∙ set_);
-                pays = λ m. ap (λ f. f m) whole.held;
+                pays = λ m. ap (λ f. f m) waited.held ∙ steady.held m;
               }))
