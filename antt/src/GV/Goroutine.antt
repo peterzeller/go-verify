@@ -18,11 +18,11 @@ from goverify.GV.Thread use
     fine_complete, fine_end, fine_lock, fine_share, fine_spawn, fine_step, fine_unlock, fine_wake,
     finish, hands, hidden, home, round, steps, stop, then_, world, writes
 from goverify.GV.Vc use
-    Acts, Agrees, Awaited, Awaits, Begins, Begun, Call, Change, Done, First, Grows, Has, Has_now,
-    Holds, Iteration, Keeps, Later, Locks, Near, Next, Only, Post, Publishes, Scope, Spawns, Still,
-    Unlocks, after, assigned, avail, began, collected, ending, entering, freed, given, loose, mine,
-    normally, protected, publish, registered, right, settled, shifted, starting, token, vc, wants,
-    without
+    Acts, Agrees, Awaited, Awaits, Begins, Begun, Call, Change, Done, Ended, First, Grows, Has,
+    Has_now, Holds, Iteration, Keeps, Later, Locks, Near, Next, Only, Post, Publishes, Scope,
+    Spawns, Still, Unlocks, after, assigned, avail, began, collected, ending, entering, freed,
+    given, loose, mine, normally, protected, publish, registered, right, settled, shifted, starting,
+    token, vc, wants, without
 from goverify.GV.World use
     Full, Loc, Lock, Mem, Pending, Shares, Val, Valid, World, alloc, hold, mutex, past, same, seen,
     write, write_all
@@ -1506,6 +1506,7 @@ mod _ {σ R : Type 0} {o : Calls} (ho : Honest o) {x : Scope} (hx : Entry x) whe
         task = z.locks (token t) i (rw (same_refl (token t)) refl);
         held = z.held;
         own = z.own;
+        out = z.out;
         heap = λ l pos. z.heap l (all_pos hs l pos);
         valid = (solid_later hs z).valid;
       }
@@ -1517,25 +1518,44 @@ mod _ {σ R : Type 0} {o : Calls} (ho : Honest o) {x : Scope} (hx : Entry x) whe
               go true e = absurd (differ (sym (ap w.locks (same_eq l (token t) e) ∙ new) ∙ known))
               go false e = known
 
+      ended : (now : World)
+          → First_ now
+          → Solid now
+          → (r : Unit) (w' : World) → Kept c p now v r w'
+          → Ended c v p w now w'
+      ended now f hn r w' g = record {
+        ensures = g.ensures;
+        reads = λ l yes_ no_.
+            let own_ : now.own l ≡ p l = ap (λ f. f l) f.own ∙ rw (no_, yes_) refl in
+            let pos : 𝟘 <ᵠ now.own l = rw own_ (hp l).0 in
+            let mine_ : mine now l ≡ p l =
+              ap (λ x. now.own l +ᵠ x) (ap (λ f. f l) f.out)
+              ∙ S.sum_zero (now.own l) 𝟘 refl
+              ∙ own_ in
+            g.drift.kept l (exists_ hn l pos) (all_pos hn l pos) (rw mine_ (hp l).1);
+      }
+
       finished_ : (now : World)
           → First_ now
+          → Solid now
           → (r : Unit) (w' : World) → Kept c p now v r w'
           → Fine o (done t w')
-      finished_ now f r w' g =
+      finished_ now f hn r w' g =
           fine_complete refl (record { here = refl; there = λ now. refl })
             (g.drift.locks (token t) i f.task) refl (holds (token t) ∙ same_refl (token t))
-            (λ l. ((dues l).0, less_ l))
+            (λ l. ((dues l).0, less_ (ended now f hn r w' g) l))
             (λ v' still.
               rw (y.claims v (past pend) (settled v' due))
-                (y.brings p now w' v' hp f g.ensures still))
+                (y.brings p now w' v' hp f (ended now f hn r w' g) still))
             λ last e. fine_end refl refl λ l. rw (e.held, holds l) (off (same l (token t)))
         where
-          less_ : (l : Loc) → due l ≤ᵠ w'.own l
-          less_ l =
+          less_ : Ended c v p w now w' → (l : Loc) → due l ≤ᵠ w'.own l
+          less_ e l =
               S.trans
                 (S.share_within ((gives (seen w) v).writes l) ((gives (seen w) v).reads l)
                   ((returns c.base now v r w').writes l) ((returns c.base now v r w').reads l) (p l)
-                  (hp l).0 (hp l).1 (y.back_writes now w' l) (y.back_reads now w' l))
+                  (hp l).0 (hp l).1 (y.back_writes p now w' l hp f e)
+                  (y.back_reads p now w' l hp f e))
                 (S.share_held ((returns c.base now v r w').writes l)
                   ((returns c.base now v r w').reads l) (w'.own l) (p l) (g.solid.valid l).low
                   (g.returned.full l) (g.returned.part l))
@@ -1556,7 +1576,7 @@ mod _ {σ R : Type 0} {o : Calls} (ho : Honest o) {x : Scope} (hx : Entry x) whe
           let ok = y.requires p now hp f in
           serves.keeps now p v hp (solid_later hs z) (alone_later hs z λ l. refl)
             (record { apart = ok.apart; is = λ l. rw (z.own, ok.reads l, ok.writes l) refl }) ok.pre
-            (finish t) λ r w' u g. finished_ now f r w' g
+            (finish t) λ r w' u g. finished_ now f (solid_later hs z) r w' g
 
       parent : (now : World)
           → Meanwhile (began w t lent due) now
@@ -1590,17 +1610,15 @@ mod _ {σ R : Type 0} {o : Calls} (ho : Honest o) {x : Scope} (hx : Entry x) whe
               valid = (solid_later hb z).valid;
             }))
         where
-          off_token : (l : Loc)
-              → (needs c.base w v).reads l ≡ true
-              → same l (token t) ≡ false
+          off_token : (l : Loc) → (needs c.base w v).reads l ≡ true → same l (token t) ≡ false
           off_token l r = go (same l (token t)) refl
             where
               go : (b : Bool) → same l (token t) ≡ b → same l (token t) ≡ false
               go false e = e
-              go true e =
-                  absurd (false≢true
-                    (sym (S.or_left ((needs c.base w v).reads (token t)) _ y.apart)
-                      ∙ sym (ap (needs c.base w v).reads (same_eq l (token t) e)) ∙ r))
+              go true e = absurd (false≢true (
+                    sym (S.or_left ((needs c.base w v).reads (token t)) _ y.apart)
+                    ∙ sym (ap (needs c.base w v).reads (same_eq l (token t) e))
+                    ∙ r))
 
   -- ── Loops
 

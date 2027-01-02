@@ -193,7 +193,7 @@ func duty(b *strings.Builder, defs *definitions, p *ir.Contract, name, args stri
 		debts = lambda("now args result before l", out)
 	}
 	defs.owes[name] = owes
-	define(b, name+"_duty", "C.Duty "+args+" "+flat(defs.resultType(p)), atom("record { base = "+name+"; debts = "+flat(debts)+"; gathers = false }"))
+	define(b, name+"_duty", "C.Duty "+args+" "+flat(defs.resultType(p)), atom("record { base = "+name+"; debts = "+flat(debts)+"; gathers = "+strconv.FormatBool(p.Gathers)+" }"))
 }
 
 // concurrent prints the parts of the program that differ if the function locks
@@ -213,6 +213,9 @@ func concurrent(b *strings.Builder, defs *definitions, p *ir.Program, result str
 		name := defs.mutex(d)
 		deps = append(deps, "V.Guards o "+name+"_kind "+name+"_mem "+name)
 	}
+	if p.Contract.Gathers {
+		deps = append(deps, "U.Honest promises o")
+	}
 	deps = append(deps, "L.No_more")
 	define(b, "deps", "C.Calls → Type 1", atom("λ o. "+strings.Join(deps, " × ")))
 	define(b, "program", "Y.Program Args "+result, atom("record {\n    spec = spec_duty;\n"+
@@ -231,7 +234,10 @@ func dutyOf(p *ir.Program, id int) term {
 // started lists the functions that a command starts in goroutines.
 func started(c ir.Cmd) []int {
 	guard.Depth()
-	if x, ok := c.(ir.Start); ok {
+	switch x := c.(type) {
+	case ir.Start:
+		return []int{x.ID}
+	case ir.StartTask:
 		return []int{x.ID}
 	}
 	var out []int

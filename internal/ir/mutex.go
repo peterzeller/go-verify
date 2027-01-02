@@ -98,17 +98,41 @@ type (
 		ID   int
 		Args Value
 	}
+	// StartTask does the same for a task that the function can wait for.
+	// Group is the variable with the tasks that it didn't wait for yet.
+	StartTask struct {
+		ID    int
+		Args  Value
+		Group Var
+	}
+	// WaitTasks waits for all tasks of the group.
+	WaitTasks struct{ Group Var }
+	// AfterTasks is a fact, or a permission, as soon as all tasks of the group
+	// are done.
+	AfterTasks struct {
+		Group Var
+		X     Value
+	}
 )
 
-func (Locking) command() {}
-func (Start) command()   {}
+func (Locking) command()      {}
+func (Start) command()        {}
+func (StartTask) command()    {}
+func (WaitTasks) command()    {}
+func (AfterTasks) valueNode() {}
 
 // IsMutex recognizes sync.Mutex.
 func IsMutex(t types.Type) bool { return guard.IsMutex(t) }
 
+// IsWaitGroup recognizes sync.WaitGroup.
+func IsWaitGroup(t types.Type) bool { return guard.IsWaitGroup(t) }
+
+// IsSync recognizes the types whose state the model keeps outside of memory.
+func IsSync(t types.Type) bool { return IsMutex(t) || IsWaitGroup(t) }
+
 // StructOf returns the fields of a struct. A mutex counts as one value.
 func StructOf(t types.Type) (*types.Struct, bool) {
-	if t == nil || IsMutex(t) {
+	if t == nil || IsSync(t) {
 		return nil, false
 	}
 	st, ok := t.Underlying().(*types.Struct)

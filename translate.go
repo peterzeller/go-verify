@@ -72,6 +72,9 @@ func (s *source) signature(b *binding) *ir.Contract {
 	entry := newLogic(s, b, false)
 	entry.shared = entry.sharedBy(d)
 	p.Concurrent = b.fn != nil && s.concurrent(b.fn)
+	if p.Concurrent {
+		p.Gathers, p.Depth = b.fn.src.gathers(b.fn), b.fn.src.depth(b.fn)
+	}
 	p.Borrows = entry.clauses(d.borrows.exprs)
 	p.Pre = entry.clauses(d.requires.exprs)
 	if len(d.waits.exprs) > 0 {
@@ -268,6 +271,9 @@ func (v *valueBuilder) callStatement(c *ast.CallExpr) ir.Cmd {
 		v.checkOrder(c)
 		return seq.then(block(append(v.asserts("before", c, c.Pos()), step())))
 	}
+	if v.groupMethod(c) != "" {
+		return v.groupCall(c)
+	}
 	name, actuals := v.callee(c)
 	if name == "" {
 		v.rejectCall(c)
@@ -285,7 +291,7 @@ func (v *valueBuilder) neverRuns(c *ast.CallExpr) ir.Cmd {
 		// argument doesn't matter and can use unsupported Go.
 		return block(append(v.asserts("before", c, c.Pos()), ir.Reject{}))
 	}
-	if v.mutexMethod(c) != "" {
+	if v.mutexMethod(c) != "" || v.groupMethod(c) != "" {
 		return nil
 	}
 	name, _ := v.callee(c)

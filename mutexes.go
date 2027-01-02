@@ -596,7 +596,7 @@ func (s *source) stepsOf(f *function) bool {
 				case *ast.GoStmt:
 					found = true
 				case *ast.CallExpr:
-					found = found || s.mutexMethod(x) != ""
+					found = found || s.mutexMethod(x) != "" || s.groupMethod(x) != ""
 				}
 			}
 		}
@@ -638,7 +638,9 @@ func (s *source) mentionsMutex(f *function) bool {
 }
 
 // mutexMethod is the name of the method of sync.Mutex that a call calls.
-func (s *source) mutexMethod(c *ast.CallExpr) string {
+func (s *source) mutexMethod(c *ast.CallExpr) string { return s.syncMethod(c, ir.IsMutex) }
+
+func (s *source) syncMethod(c *ast.CallExpr, of func(types.Type) bool) string {
 	f, ok := ast.Unparen(c.Fun).(*ast.SelectorExpr)
 	if !ok {
 		return ""
@@ -655,7 +657,7 @@ func (s *source) mutexMethod(c *ast.CallExpr) string {
 	if ptr, ok := t.(*types.Pointer); ok {
 		t = ptr.Elem()
 	}
-	if !ir.IsMutex(t) {
+	if !of(t) {
 		return ""
 	}
 	return fn.Name()
@@ -869,6 +871,9 @@ func (v *valueBuilder) publish(st ast.Stmt) []ir.Cmd {
 		if v.mutexMethod(c) != "" {
 			out = append(out, v.publishLocked(c)...)
 			continue
+		}
+		if task := v.taskCall(c); task != nil {
+			c = task
 		}
 		name, actuals := v.callee(c)
 		fn := v.called(name)

@@ -8,24 +8,28 @@ func Underlying(t types.Type) types.Type {
 	if t == nil {
 		Reject("missing Go type")
 	}
-	if IsMutex(t) {
+	if IsMutex(t) || IsWaitGroup(t) {
 		return noFields
 	}
 	return t.Underlying()
 }
 
-// The fields of a mutex belong to the package sync. The model keeps its state
+// The fields of a mutex or a wait group belong to the package sync. The model keeps its state
 // outside of the memory, so the value itself has no content, but it still has a
 // place in the memory.
 var noFields = types.NewStruct(nil, nil)
 
-func IsMutex(t types.Type) bool {
+func IsMutex(t types.Type) bool { return isSync(t, "Mutex") }
+
+func IsWaitGroup(t types.Type) bool { return isSync(t, "WaitGroup") }
+
+func isSync(t types.Type, name string) bool {
 	named, ok := types.Unalias(t).(*types.Named)
 	if !ok {
 		return false
 	}
 	obj := named.Obj()
-	return obj.Pkg() != nil && obj.Pkg().Path() == "sync" && obj.Name() == "Mutex"
+	return obj.Pkg() != nil && obj.Pkg().Path() == "sync" && obj.Name() == name
 }
 
 func Predeclared(kind types.BasicKind) *types.Basic {

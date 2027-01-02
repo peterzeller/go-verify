@@ -1,0 +1,117 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from goverify.GV.Auto use routine
+from goverify.GV.Expr use eval
+from goverify.GV.Facts use in_region, not_nil
+from goverify.GV.Gather use
+    all_back, along_call, along_start, along_task, before, collects, lends, not_task, starts_one,
+    waits_along
+from goverify.GV.Goroutine use Conditions
+from goverify.GV.LockSteps use same_locks
+from goverify.GV.Operators use signed_div, view
+from goverify.GV.Parts use at_view, first_inside, in_first, in_rest, view_behind, view_inside
+from goverify.GV.Proof use exists
+use goverify.GV.Share as S
+from goverify.GV.Solve use at_kept
+from goverify.GV.World use Full, Loc, at_index, elem, len, lit, mem_bits, slice_region, to_int
+from goverify.GV.Wrap use wrap
+use goverify.Generated.examples_tasks_fill_Fill as G
+from native.Decide use dec_lt
+from native.Int use of_nat, up, up-of_nat
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+use std.Bool as B
+from std.Bool use true
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. tt),
+    λ requires.
+      let k : ℕ = up (to_int (eval (signed_div (len args.xs) (lit 2)))) in
+      let n : ℕ = up (of_nat args.xs.size) in
+      let n_is : n ≡ args.xs.size = up-of_nat args.xs.size in
+      let small : k ≤ args.xs.size = omega wrap in
+      let all = along_start {c = G.spec} start requires.0 in
+      (λ e. omega (wrap, e),
+        starts_one {ps = G.promises} deps.2 all.open_ all.valid all.next
+          (lends
+            (record {
+              meets = deps.0;
+              told = deps.2.0;
+              order = before 0 requires.0 omega;
+              apart = tt;
+              full = λ l e. start.writes l (B.or-false _ ∙ first_inside args.xs k l small e);
+              part = λ l e. absurd cc;
+              outside = λ _ _. refl;
+              same_ = λ _ _. refl;
+              stays = λ _ _ _ _. refl;
+              requires = λ now first.
+                  (omega wrap, (omega wrap, ((omega wrap, omega (wrap, args.xs.fits)), tt)));
+              ensures = λ old now v v' z done_ i i<k.
+                  let inside = in_first args.xs _ i (not_nil args.xs (done_ i i<k).0.0) i<k in
+                  (((done_ i i<k).0.0, z.shows (elem args.xs i) inside),
+                    at_kept mem_bits args.xs i (z.new (elem args.xs i) inside) ∙ (done_ i i<k).1);
+            })
+            all.valid)
+          λ now lent due run.
+            let all = along_task all run λ l r n. absurd cc in
+            let rest_ : (l : Loc) → slice_region (view args.xs k n) l ≡ true → Full now l =
+              λ l here.
+                let whole =
+                  start.writes l (B.or-false _ ∙ view_inside args.xs k n l (omega n_is) here) in
+                let behind = view_behind args.xs k n l (omega (small, args.xs.fits)) here in
+                run.own l (exists start.valid l (rw whole S.zero_one)) (B.or-false _ ∙ behind)
+                ∙ whole in
+            ((omega wrap, omega wrap, omega args.xs.fits),
+              record {
+                meets = deps.1;
+                lent = record {
+                  apart = grind only routine;
+                  full = λ l e. rest_ l (sym (B.or-false _) ∙ e);
+                  part = λ l e. absurd cc;
+                };
+                requires = λ _ _. tt;
+                then = λ r later _ _ returned.
+                    let all =
+                      along_call all returned.frame returned.valid (grind only routine)
+                        λ t e. grind only routine in
+                    waits_along G.spec_duty args G.group deps.2 requires.0 all refl (λ _ _ _. refl)
+                      λ end waited whole.
+                        let first =
+                          collects {w' = later} {v = end} run (λ _ _ _ k. k)
+                            (same_locks returned.frame.locks)
+                            (waited.finished w.next (grind only routine)) in
+                        let halves : (i : ℕ)
+                            → i < args.xs.size
+                            → Dec (i < k)
+                            → at_index mem_bits end args.xs i ≡ args.v =
+                          λ i i<n. elim [
+                            | yes before_ ↦ at_kept mem_bits args.xs i refl ∙ (first i before_).1
+                            | no after_ ↦
+                                let here : k + (i - k) ≡ i = omega after_ in
+                                let fits_ : k ≤ args.xs.capacity =
+                                  omega (after_, i<n, args.xs.fits) in
+                                let owns : 𝟘 <ᵠ later.own (elem args.xs i) =
+                                  let here =
+                                    in_rest args.xs k n i i<n (omega after_) (omega (n_is, i<n)) in
+                                  let whole = rest_ (elem args.xs i) here in
+                                  rw
+                                    (returned.frame.own (elem args.xs i)
+                                        (exists run.valid (elem args.xs i) (rw whole S.zero_one))
+                                        (grind only routine)
+                                      ∙ whole)
+                                    S.zero_one in
+                                at_kept mem_bits args.xs i (
+                                  waited.heap (elem args.xs i)
+                                    (not_task all (elem args.xs i) (in_region args.xs i i<n)) owns)
+                                ∙ ap (at_index mem_bits later args.xs) (sym here)
+                                ∙ sym (at_view mem_bits later args.xs k n (i - k) fits_)
+                                ∙ at_kept mem_bits (view args.xs k n) (i - k) refl
+                                ∙ (returned.ensures (i - k) (omega (after_, i<n, n_is))).1
+                          ] in
+                        record {
+                          owned = λ _ _. all_back whole;
+                          ensures = λ back can i i<n. ((omega i<n,
+                                can (elem args.xs i) (B.or-false _ ∙ in_region args.xs i i<n)),
+                              at_kept mem_bits args.xs i refl ∙ halves i i<n (dec_lt i k));
+                          pays = λ m. ap (λ f. f m) whole.held;
+                        };
+              })))

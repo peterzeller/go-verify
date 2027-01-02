@@ -477,6 +477,8 @@ func Operands(v Value) []Value {
 		return x.Mutex.values()
 	case MayWait:
 		return []Value{x.At.Root}
+	case AfterTasks:
+		return []Value{x.X, {Node: x.Group}}
 	case Construct:
 		return x.Args
 	case BuiltBy:
@@ -536,15 +538,19 @@ func HasPermission(v Value) bool { return hasPermission(v, func(Permission) bool
 func MayWrite(v Value) bool { return hasPermission(v, func(p Permission) bool { return p.Write }) }
 
 func hasPermission(v Value, match func(Permission) bool) bool {
-	return Contains(v, func(v Value) bool {
-		switch x := v.Node.(type) {
-		case Permission:
-			return match(x)
-		case FunctionOf:
-			return !x.Def.Owns && hasPermission(x.Def.Body, match)
+	switch x := v.Node.(type) {
+	case Permission:
+		if match(x) {
+			return true
 		}
-		return false
-	})
+	case FunctionOf:
+		if !x.Def.Owns && hasPermission(x.Def.Body, match) {
+			return true
+		}
+	case Old, AfterTasks:
+		return false // after(...) says who will have the memory later
+	}
+	return slices.ContainsFunc(Operands(v), func(x Value) bool { return hasPermission(x, match) })
 }
 
 // DependsOnMemory reports whether the value of a contract expression can
@@ -564,7 +570,7 @@ func Executable(v Value) bool {
 	switch v.Node.(type) {
 	case Satisfies, Abstract:
 		return false // unknown functions
-	case SharedMutex, HeldMutex, MayWait, MayWaitAny, FrozenField:
+	case SharedMutex, HeldMutex, MayWait, MayWaitAny, FrozenField, AfterTasks:
 		return false // the model with one goroutine has no mutexes
 	case Construct, BuiltBy, Component, Match:
 		return false

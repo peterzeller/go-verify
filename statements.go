@@ -59,6 +59,7 @@ func (v *valueBuilder) variable(obj types.Object) (ir.Value, bool) {
 func (v *valueBuilder) function(fn *function) ir.Cmd {
 	var cmds []ir.Cmd
 	v.jumps = findJumps(fn.Body)
+	v.checkGroups(fn)
 	params, sig := v.concrete.Params(), v.program.Signature
 	for i, c := range v.captured() {
 		param := guard.Var(sig.Params(), i)
@@ -290,6 +291,10 @@ func (v *valueBuilder) variables(x *ast.DeclStmt, spec *ast.ValueSpec) ir.Cmd {
 			continue
 		}
 		obj := v.declared(name)
+		if ir.IsWaitGroup(obj.Type()) {
+			v.declareGroup(name, obj)
+			continue
+		}
 		if a, ok := obj.Type().Underlying().(*types.Array); ok && v.views[obj] {
 			cmds = append(cmds, v.slicedArray(x, obj, a))
 			continue

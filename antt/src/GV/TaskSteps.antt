@@ -1,8 +1,8 @@
 -- The steps of a proof about a wait group: it starts a task, and it waits for
 -- all of them.
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
-from goverify.GV.Access use Access, Held, Lent, amount, any
 use goverify.GV.Access as A
+from goverify.GV.Access use Access, Held, Lent, amount, any
 use goverify.GV.Cmd as C
 from goverify.GV.Cmd use Calls, Cmd, Duty, Part, needs, returns
 use goverify.GV.Expr as E
@@ -14,12 +14,13 @@ from goverify.GV.Locks use Mutexes, Settled
 use goverify.GV.Share as S
 from goverify.GV.Sound use same_eq
 from goverify.GV.Tasks use
-    After, Distinct, Finished, chosen, Honest, Kept_at, Onward, Open, Place, Promises, Running, Way, any_left,
-    due_at, due_of, first, gives_back, kept_by, length, listed, others, owed, promise, promised, reserved,
-    start_task, tokens, wait_all
+    After, Distinct, Finished, Honest, Kept_at, Onward, Open, Place, Promises, Running, Way,
+    any_left, chosen, due_at, due_of, first, gives_back, kept_by, length, listed, others, owed,
+    promise, promised, reserved, start_task, tokens, wait_all
 from goverify.GV.Vc use
-    Awaited, Awaits, Begins, Below, Begun, Next, Only, Change, First, Grows, Holds, Post, Scope, Still, Waits, after,
-    began, collected, mine, registered, right, settled, shifted, token, vc
+    Awaited, Awaits, Begins, Begun, Below, Change, Ended, First, Grows, Holds, Next, Only, Post,
+    Scope, Still, Waits, after, began, collected, mine, registered, right, settled, shifted, token,
+    vc
 use goverify.GV.World as W
 from goverify.GV.World use Full, Loc, Lock, Mem, Shares, Val, Valid, World, alloc, same, seen
 use native.Bool as N
@@ -51,8 +52,7 @@ another ts {t} {n} e f = go (N.eqb n t) refl
     go : (b : Bool) → N.eqb n t ≡ b → N.eqb n t ≡ false
     go false g = g
     go true g =
-        let same_ : n ≡ t = grind only g in
-        absurd (false≢true (sym f ∙ ap (listed ts) same_ ∙ e))
+        let same_ : n ≡ t = grind only g in absurd (false≢true (sym f ∙ ap (listed ts) same_ ∙ e))
 
 -- Two tasks in a list are different ones.
 apart_ : {t u : ℕ} {ts : List ℕ} → listed ts u ≡ true → listed ts t ≡ false → N.eqb u t ≡ false
@@ -88,8 +88,8 @@ mod _ {entry : World} {next : ℕ} {locks : Mutexes} {own : Shares} where
       → due_at (locks (token t)) l ≡ r.p.due l
   due_is r l = ap (λ i. due_at i l) r.known ∙ ap (λ p. due_of p l) r.task
 
-  due_less : (ts : List ℕ)
-      (each : (t : ℕ) → listed ts t ≡ true → Running entry next locks own t) (t : ℕ)
+  due_less :
+      (ts : List ℕ) (each : (t : ℕ) → listed ts t ≡ true → Running entry next locks own t) (t : ℕ)
       → listed ts t ≡ true
       → (l : Loc) → due_at (locks (token t)) l ≤ᵠ owed locks ts l
   due_less [] each t e l = absurd (false≢true e)
@@ -99,9 +99,7 @@ mod _ {entry : World} {next : ℕ} {locks : Mutexes} {own : Shares} where
       rest t e = each t (later_listed u t ts e)
 
       low_ : 𝟘 ≤ᵠ due_at (locks (token u)) l
-      low_ =
-          let r = each u (first_listed u ts) in
-          S.trans (r.low l) (S.le_of_eq (sym (due_is r l)))
+      low_ = let r = each u (first_listed u ts) in S.trans (r.low l) (S.le_of_eq (sym (due_is r l)))
 
       go : (b : Bool)
           → N.eqb u t ≡ b
@@ -113,8 +111,7 @@ mod _ {entry : World} {next : ℕ} {locks : Mutexes} {own : Shares} where
           S.trans (S.le_of_eq (ap (λ t. due_at (locks (token t)) l) (sym same_)))
             (S.sum_fst_less (due_at (locks (token u)) l) (owed locks ts l) (owed_low ts rest l))
       go false g e k =
-          S.trans (k e)
-            (S.sum_snd_less (due_at (locks (token u)) l) (owed locks ts l) low_)
+          S.trans (k e) (S.sum_snd_less (due_at (locks (token u)) l) (owed locks ts l) low_)
 
   owed_grows : {now : Mutexes} (ts : List ℕ)
       → ((t : ℕ) → listed ts t ≡ true → Running entry next locks own t)
@@ -130,7 +127,8 @@ mod _ {entry : World} {next : ℕ} {locks : Mutexes} {own : Shares} where
 -- Nothing is owed of objects that didn't exist when the tasks were started.
 owed_young : {entry : World} {next : ℕ} {locks : Mutexes} {own : Shares} (ts : List ℕ)
     → ((t : ℕ) → listed ts t ≡ true → Running entry next locks own t)
-    → (l : Loc) → next ≤ l.0 → owed locks ts l ≡ 𝟘
+    → (l : Loc) → next ≤ l.0
+    → owed locks ts l ≡ 𝟘
 owed_young [] each l h = refl
 owed_young {locks = locks} (t ∷ ts) each l h =
     let r = each t (first_listed t ts) in
@@ -138,8 +136,9 @@ owed_young {locks = locks} (t ∷ ts) each l h =
       (owed_young ts (λ u e. each u (later_listed t u ts e)) l h)
 
 -- A task gives back nothing of the objects that stand for tasks.
-due_clean : {entry : World} {ts : List ℕ} {w : World} (o : Open entry ts w) {t : ℕ}
-    (e : listed ts t ≡ true) (l : Loc)
+due_clean :
+    {entry : World} {ts : List ℕ} {w : World} (o : Open entry ts w) {t : ℕ} (e : listed ts t ≡ true)
+    (l : Loc)
     → listed ts l.0 ≡ true
     → (o.each t e).p.due l ≡ 𝟘
 due_clean {ts = ts} {w = w} o {t} e l h =
@@ -181,8 +180,8 @@ below_now held s grows low l i h e =
 
 -- The first task is done, and the function has back what it gives.
 mod _ {ps : Promises} {o : Calls} {entry : World} {ts : List ℕ} {w now : World} {t : ℕ}
-    {us : List ℕ} (h : Honest ps o) (all : Open entry ts w) (y : Way ps entry ts w now (t ∷ us))
-    where
+    {us : List ℕ} (h : Honest ps o) (all : Open entry ts w)
+    (y : Way ps entry ts w now (t ∷ us)) where
   abbrev first_ : Running entry now.next now.locks now.own t
   first_ = y.open_.each t (first_listed t us)
 
@@ -230,8 +229,8 @@ mod _ {ps : Promises} {o : Calls} {entry : World} {ts : List ℕ} {w now : World
         clean_ : (l : Loc) → listed us l.0 ≡ true → owed now.locks us l ≡ 𝟘
         clean_ l e =
             (S.sum_none (due_at (now.locks (token t)) l) (owed now.locks us l)
-              (S.trans (first_.low l) (S.le_of_eq (sym (due_is first_ l))))
-              (owed_low us older l) (y.open_.clean l (later_listed t l.0 us e))).1
+              (S.trans (first_.low l) (S.le_of_eq (sym (due_is first_ l)))) (owed_low us older l)
+              (y.open_.clean l (later_listed t l.0 us e))).1
 
         each_ : (u : ℕ) → listed us u ≡ true → Running entry now2.next now2.locks now2.own u
         each_ u e =
@@ -250,7 +249,8 @@ mod _ {ps : Promises} {o : Calls} {entry : World} {ts : List ℕ} {w now : World
                   ∙ ap (λ x. now.own (right u) +ᵠ x)
                       (due_clean {ts = t ∷ us} {w = now} y.open_ (first_listed t us) (right u)
                         (later_listed t u us e))
-                  ∙ S.sum_same (now.own (right u)) ∙ r.mine;
+                  ∙ S.sum_same (now.own (right u))
+                  ∙ r.mine;
               low = r.low;
               young = λ l h. r.young l (omega (h, z.next));
             }
@@ -269,14 +269,12 @@ mod _ {ps : Promises} {o : Calls} {entry : World} {ts : List ℕ} {w now : World
             → (v : World) → Onward ts now2 v
             → (b : Bool) → N.eqb t u ≡ b
             → Kept_at ps (w.locks (token u)) v
-        finished_ u e f v on false g =
-            y.finished u e (ap (λ b. b || listed us u) g ∙ f) v (record {
-              growth = on.growth ∙ z.growth;
-              heap = λ l f p.
-                  let q = elsewhere ts in_all f in
-                  on.heap l f (S.lt_le p (grown l q)) ∙ z.heap l p;
-              locks = more z.locks on.locks;
-            })
+        finished_ u e f v on false g = y.finished u e (ap (λ b. b || listed us u) g ∙ f) v (record {
+          growth = on.growth ∙ z.growth;
+          heap = λ l f p.
+              let q = elsewhere ts in_all f in on.heap l f (S.lt_le p (grown l q)) ∙ z.heap l p;
+          locks = more z.locks on.locks;
+        })
         finished_ u e f v on true g =
             let same_ : t ≡ u = grind only g in
             let r = all.each t in_all in
@@ -285,12 +283,13 @@ mod _ {ps : Promises} {o : Calls} {entry : World} {ts : List ℕ} {w now : World
             subst (λ u. Kept_at ps (w.locks (token u)) v) same_
               (subst (λ i. Kept_at ps i v) (sym (r.known ∙ ap some same_i))
                 (subst (λ p. promised ps first_.i.kind first_.i.param v p) (sym first_.task)
-                  (kept ps h _ _ _ _ (z.claim v (record {
-                    growth = on.growth;
-                    heap = λ l p.
-                        on.heap l (not_listed l p (listed ts l.0) refl) (S.lt_le p (due_own l p));
-                    locks = on.locks;
-                  })))))
+                  (kept ps h _ _ _ _ (
+                    z.claim v (record {
+                      growth = on.growth;
+                      heap = λ l p.
+                          on.heap l (not_listed l p (listed ts l.0) refl) (S.lt_le p (due_own l p));
+                      locks = on.locks;
+                    })))))
           where
             same_due : (l : Loc) → (all.each t in_all).p.due l ≡ first_.p.due l
             same_due l =
@@ -304,14 +303,13 @@ mod _ {ps : Promises} {o : Calls} {entry : World} {ts : List ℕ} {w now : World
                 → (b : Bool) → listed ts l.0 ≡ b
                 → listed ts l.0 ≡ false
             not_listed l p false e = e
-            not_listed l p true e =
-                absurd (p (S.le_of_eq (sym (same_due l) ∙ due_clean {ts = ts} {w = w} all in_all l e)))
+            not_listed l p true e = absurd (p (S.le_of_eq
+                  (sym (same_due l) ∙ due_clean {ts = ts} {w = w} all in_all l e)))
 
             due_own : (l : Loc) → 𝟘 <ᵠ first_.p.due l → first_.p.due l ≤ᵠ now2.own l
             due_own l p =
                 let g = elsewhere ts in_all (not_listed l p (listed ts l.0) refl) in
-                S.trans
-                  (S.sum_snd_less (now.own l) (first_.p.due l) (y.valid l).low)
+                S.trans (S.sum_snd_less (now.own l) (first_.p.due l) (y.valid l).low)
                   (S.le_of_eq (sym (own_else l g)))
 
 -- What the function knows after it waited for the tasks `ts`
@@ -360,11 +358,8 @@ mod _ {ps : Promises} {o : Calls} {entry : World} {σ : Type 0} (g : Place σ) (
       → ((l : Loc) → w.held l ≡ entry.held l)
       → Settled entry.held entry.locks
       → Grows entry.locks w.locks
-      → ((now : World) (us : List ℕ)
-          → Way ps entry (g.get s) w now us
-          → Holds x now A.none)
-      → (now : World) (u : σ) (us : List ℕ)
-      → Way ps entry (g.get s) w now us
+      → ((now : World) (us : List ℕ) → Way ps entry (g.get s) w now us → Holds x now A.none)
+      → (now : World) (u : σ) (us : List ℕ) → Way ps entry (g.get s) w now us
       → any_left us ≡ true
       → Turn now u us
   turn h all busy held settled_ grows keeps now u [] y e = absurd (false≢true e)
@@ -375,19 +370,27 @@ mod _ {ps : Promises} {o : Calls} {entry : World} {σ : Type 0} (g : Place σ) (
         p = f.p;
         known = f.known;
         task = f.task;
-        order = below_now {entry = entry} {now = now} (λ l. ap (λ h. h l) y.held ∙ held l) settled_ (more grows y.locks) f.order;
+        order =
+            below_now {entry = entry} {now = now} (λ l. ap (λ h. h l) y.held ∙ held l) settled_
+              (more grows y.locks) f.order;
         mine = f.mine;
-        out = λ l. S.trans (S.le_of_eq (sym (due_is f l)))
-            (S.trans (due_less (t ∷ us) y.open_.each t (first_listed t us) l)
+        out = λ l. S.trans (S.le_of_eq (sym (due_is f l))) (
+            S.trans (due_less (t ∷ us) y.open_.each t (first_listed t us) l)
               (S.le_of_eq (sym (y.open_.sum l))));
         then = λ now2 z. next_ now2 (next_way h all y z);
       })
     where
       next_ : (now2 : World)
           → Way ps entry (g.get s) w now2 us
-          → Next x (λ now s'. E.that (Way ps entry (g.get s) w now (g.get s'))) (λ _ _. A.none)
-            (λ _ s'. E.pure (Z.of_nat (length (g.get s')))) (λ s'. g.set (g.get s') s)
-            (Z.of_nat (length (t ∷ us))) (λ _. true) now2 (g.set us (state u))
+          → Next x
+              (λ now s'. E.that (Way ps entry (g.get s) w now (g.get s')))
+              (λ _ _. A.none)
+              (λ _ s'. E.pure (Z.of_nat (length (g.get s'))))
+              (λ s'. g.set (g.get s') s)
+              (Z.of_nat (length (t ∷ us)))
+              (λ _. true)
+              now2
+              (g.set us (state u))
       next_ now2 y2 =
           let e = g.got us (state u) in
           record {
@@ -400,9 +403,7 @@ mod _ {ps : Promises} {o : Calls} {entry : World} {σ : Type 0} (g : Place σ) (
             decreases = rw e (count_less (length us));
           }
 
-  ended : (now : World)
-      → Way ps entry (g.get s) w now []
-      → Waited ps (g.get s) w now
+  ended : (now : World) → Way ps entry (g.get s) w now [] → Waited ps (g.get s) w now
   ended now y = record {
     next = y.next;
     growth = y.growth;
@@ -411,16 +412,15 @@ mod _ {ps : Promises} {o : Calls} {entry : World} {σ : Type 0} (g : Place σ) (
     out = y.open_.sum;
     own = λ l f. sym (S.sum_zero (now.own l) (now.out l) (y.open_.sum l)) ∙ y.own l f;
     heap = y.heap;
-    finished = λ t e. y.finished t e refl now (record {
-      growth = refl;
-      heap = λ _ _ _. refl;
-      locks = λ _ _ e. e;
-    });
+    finished = λ t e.
+        y.finished t e refl now
+          (record { growth = refl; heap = λ _ _ _. refl; locks = λ _ _ e. e });
     valid = y.valid;
   }
 
 -- The function waits for all tasks that it started.
-pub waits : {ps : Promises} {o : Calls} {entry : World} {σ R : Type 0} {g : Place σ} {x : Scope}
+pub waits :
+    {ps : Promises} {o : Calls} {entry : World} {σ R : Type 0} {g : Place σ} {x : Scope}
     {d : Loc → Bool} {w : World} {s : σ} {post : Post σ R}
     → Honest ps o
     → Open entry (g.get s) w
@@ -429,15 +429,11 @@ pub waits : {ps : Promises} {o : Calls} {entry : World} {σ R : Type 0} {g : Pla
     → ((l : Loc) → w.held l ≡ entry.held l)
     → Settled entry.held entry.locks
     → Grows entry.locks w.locks
-    → ((now : World) (us : List ℕ)
-        → Way ps entry (g.get s) w now us
-        → Holds x now A.none)
-    → ((now : World) (d : Loc → Bool)
-        → Waited ps (g.get s) w now
-        → post C.next d now (g.set [] s))
+    → ((now : World) (us : List ℕ) → Way ps entry (g.get s) w now us → Holds x now A.none)
+    → ((now : World) (d : Loc → Bool) → Waited ps (g.get s) w now → post C.next d now (g.set [] s))
     → vc o x (wait_all ps entry g) d w s post
 waits {ps} {o} {entry} {σ} {R} {g} {x} {d} {w} {s} {post} h all valid busy held settled_ grows keeps
-    then =
+      then =
     record {
       initially = record {
         kept = g.same_ s;
@@ -447,14 +443,14 @@ waits {ps} {o} {entry} {σ} {R} {g} {x} {d} {w} {s} {post} h all valid busy held
       };
       test = λ _ _ _. tt;
       body = λ now u iter more_.
-        turn g x w s h all busy held settled_ grows keeps now u (g.get (state {ps = ps} {o = o} {entry = entry} g x w s u)) iter.invariant
-          more_;
+          turn g x w s h all busy held settled_ grows keeps now u
+            (g.get (state {ps = ps} {o = o} {entry = entry} g x w s u)) iter.invariant more_;
       exit = λ now u iter no.
-        let e = none_left (g.get (state {ps = ps} {o = o} {entry = entry} g x w s u)) no in
-        subst (post C.next (shifted x now) now)
-          (ap (λ us. g.set us s) (sym e ∙ g.got (g.get u) s))
-          (then now (shifted x now)
-            (ended {o = o} g x w s now (subst (Way ps entry (g.get s) w now) e iter.invariant)));
+          let e = none_left (g.get (state {ps = ps} {o = o} {entry = entry} g x w s u)) no in
+          subst (post C.next (shifted x now) now)
+            (ap (λ us. g.set us s) (sym e ∙ g.got (g.get u) s))
+            (then now (shifted x now)
+              (ended {o = o} g x w s now (subst (Way ps entry (g.get s) w now) e iter.invariant)));
     }
   where
     start_way : Way ps entry (g.get s) w w (g.get s)
@@ -497,10 +493,12 @@ pub record Running_ (ps : Promises) (entry : World) (ts : List ℕ) {A : Type 0}
   -- It still has everything else, and can read what it lent for reading only.
   pub own : (l : Loc) → l.0 < w.next → any (asks c a w) l ≡ false → now.own l ≡ w.own l
   pub out : (l : Loc) → any (asks c a w) l ≡ false → now.out l ≡ w.out l
-  pub part : (l : Loc) → (asks c a w).reads l ≡ true → (asks c a w).writes l ≡ false → 𝟘 <ᵠ now.own l
+  pub part :
+      (l : Loc) → (asks c a w).reads l ≡ true → (asks c a w).writes l ≡ false → 𝟘 <ᵠ now.own l
   pub heap : (l : Loc) → l.0 < w.next → 𝟘 <ᵠ now.own l → now.heap l ≡ w.heap l
   -- What the task gives back entirely is available again after Wait.
-  pub returned : (l : Loc) → l.0 < w.next
+  pub returned : (l : Loc)
+      → l.0 < w.next
       → (gives_back c (seen (reserved w)) a).writes l ≡ (asks c a w).writes l
       → (gives_back c (seen (reserved w)) a).reads l ≡ (asks c a w).reads l
       → mine now l ≡ mine w l
@@ -512,8 +510,14 @@ pub record Running_ (ps : Promises) (entry : World) (ts : List ℕ) {A : Type 0}
       → kept_by ps id (m.enc a) (W.past (pending w lent due)) (settled v due)
   pub valid : Valid now
 
--- What the other goroutines leave alone until the task has its turn
-pub record Kept_for (a : Access) (w now : World) : Type 0 where
+-- What the task knows when it has its first turn. It holds nothing but its own
+-- lock.
+pub record Kept_for (a : Access) (rank : ℕ) (w now : World) : Type 0 where
+  pub held : now.held ≡ λ l. same l (token w.next)
+  pub out : now.out ≡ λ _. 𝟘
+  pub lock : Lock
+  pub task : now.locks (token w.next) ≡ some lock
+  pub after : lock.rank ≡ rank
   pub next : w.next < now.next
   pub growth : now.growth ≡ w.growth
   pub locks : Grows w.locks now.locks
@@ -522,8 +526,8 @@ pub record Kept_for (a : Access) (w now : World) : Type 0 where
   pub valid : Valid now
 
 -- What the function shows when it starts the task `id` on `a`
-pub record Starts (o : Calls) (q : Shares) (entry : World) (ts : List ℕ) {A : Type 0}
-    (id : ℕ) (c : Duty A Unit) (m : Mem A) (a : A) (rank : ℕ) (w : World) : Type 1 where
+pub record Starts (o : Calls) (q : Shares) (entry : World) (ts : List ℕ) {A : Type 0} (id : ℕ)
+    (c : Duty A Unit) (m : Mem A) (a : A) (rank : ℕ) (w : World) : Type 1 where
   pub meets : o.duty A Unit id ≡ some c
   pub told : (a : Val) (v v' : World) → o.claim id a v v' ≡ c.base.post v (m.dec a) tt v'
   pub order : Below entry rank
@@ -532,22 +536,27 @@ pub record Starts (o : Calls) (q : Shares) (entry : World) (ts : List ℕ) {A : 
   pub less_writes : (l : Loc)
       → (gives_back c (seen (reserved w)) a).writes l ≡ true
       → (asks c a w).writes l ≡ true
-  pub less_reads : (l : Loc)
-      → (gives_back c (seen (reserved w)) a).reads l ≡ true
-      → any (asks c a w) l ≡ true
-  pub requires : (now : World) → Kept_for (asks c a w) w now → Waits c a (reserved w) now
+  pub less_reads :
+      (l : Loc) → (gives_back c (seen (reserved w)) a).reads l ≡ true → any (asks c a w) l ≡ true
+  pub requires : (now : World) → Kept_for (asks c a w) rank w now → Waits c a (reserved w) now
   pub pays : (v : World) (l : Loc)
       → c.debts (seen v) a tt (λ l. same l (token w.next)) l ≡ same l (token w.next)
   pub back_writes : (now v : World) (l : Loc)
+      → Kept_for (asks c a w) rank w now
+      → (p : Shares) → Part p
+      → Ended c a p (reserved w) now v
       → (gives_back c (seen (reserved w)) a).writes l ≡ true
       → (returns c.base now a tt v).writes l ≡ true
   pub back_reads : (now v : World) (l : Loc)
+      → Kept_for (asks c a w) rank w now
+      → (p : Shares) → Part p
+      → Ended c a p (reserved w) now v
       → (gives_back c (seen (reserved w)) a).reads l ≡ true
       → any (returns c.base now a tt v) l ≡ true
   pub brings : (p : Shares) (now v v' : World)
       → Part p
-      → Kept_for (asks c a w) w now
-      → Says (c.base.post now a tt (settled v (amount (returns c.base now a tt v) p)))
+      → Kept_for (asks c a w) rank w now
+      → Ended c a p (reserved w) now v
       → Still (amount (gives_back c (seen (reserved w)) a) p) v v'
       → Says (
           c.base.post
@@ -580,8 +589,7 @@ mod _ {ps : Promises} {o : Calls} {q : Shares} {entry : World} {ts : List ℕ} {
     where
       go : (b : Bool) → N.ltb l.0 w.next ≡ b → l.0 < w.next
       go true f = grind only f
-      go false f =
-          absurd (held_some l e (S.le_of_eq ((valid l).fresh (grind only f))))
+      go false f = absurd (held_some l e (S.le_of_eq ((valid l).fresh (grind only f))))
 
   older_ : {n : ℕ} → n < w.next → N.eqb n w.next ≡ false
   older_ {n} e = (N.eqb-eq-false_iff n w.next).1 (omega e)
@@ -632,8 +640,7 @@ mod _ {ps : Promises} {o : Calls} {q : Shares} {entry : World} {ts : List ℕ} {
     lent_some l e = S.share_pos (needs_.writes l) (needs_.reads l) (p l) (hp l).0 e
 
     none_lent : (l : Loc) → any needs_ l ≡ false → lent_ l ≡ 𝟘
-    none_lent l e =
-        rw (S.or_left (needs_.reads l) _ e, S.or_right (needs_.reads l) _ e) refl
+    none_lent l e = rw (S.or_left (needs_.reads l) _ e, S.or_right (needs_.reads l) _ e) refl
 
     none_due : (l : Loc) → any needs_ l ≡ false → due_ l ≡ 𝟘
     none_due l e = go (any back_ l) refl
@@ -645,8 +652,14 @@ mod _ {ps : Promises} {o : Calls} {q : Shares} {entry : World} {ts : List ℕ} {
     abbrev lock_ : Lock
     lock_ = registered id m a rank (reserved w) lent_ due_
 
-    kept_for : (now : World) → First w.next lock_ lent_ (reserved w) now → Kept_for needs_ w now
+    kept_for :
+        (now : World) → First w.next lock_ lent_ (reserved w) now → Kept_for needs_ rank w now
     kept_for now f = record {
+      held = f.held;
+      out = f.out;
+      lock = lock_;
+      task = f.task;
+      after = refl;
       next = f.next;
       growth = f.growth;
       locks = f.locks;
@@ -668,7 +681,8 @@ mod _ {ps : Promises} {o : Calls} {q : Shares} {entry : World} {ts : List ℕ} {
         each = λ t e. each_ t e (N.eqb w.next t) refl;
         apart = (not_listed, all.apart);
         sum = λ l.
-            out_ l ∙ S.sum_comm (w.out l) (due_ l)
+            out_ l
+            ∙ S.sum_comm (w.out l) (due_ l)
             ∙ ap (λ x. due_ l +ᵠ x) (all.sum l ∙ sym (owed_grows ts all.each z.locks l))
             ∙ ap (λ i. due_at i l +ᵠ owed now.locks ts l) (sym z.task);
         clean = λ l e. clean_ l e (N.eqb w.next l.0) refl;
@@ -676,10 +690,10 @@ mod _ {ps : Promises} {o : Calls} {q : Shares} {entry : World} {ts : List ℕ} {
       own = λ l o e. own_now l o ∙ rw (none_lent l e) (S.left_same (w.own l) 𝟘 refl);
       out = λ l e. out_ l ∙ rw (none_due l e) (S.sum_same (w.out l));
       part = z.part;
-      heap = λ l o p.
-          z.heap l p ∙ ap (λ b. cond b (tokens l.1) (w.heap l)) (older_ o);
+      heap = λ l o p. z.heap l p ∙ ap (λ b. cond b (tokens l.1) (w.heap l)) (older_ o);
       returned = λ l o e f.
-          ap (λ x. x +ᵠ now.out l) (own_now l o) ∙ ap (λ x. w.own l - lent_ l +ᵠ x) (out_ l)
+          ap (λ x. x +ᵠ now.out l) (own_now l o)
+          ∙ ap (λ x. w.own l - lent_ l +ᵠ x) (out_ l)
           ∙ S.begun_same (w.own l) (lent_ l) (due_ l) (w.out l) (rw (e, f) refl);
       gives = λ l e. rw e refl;
       shows = λ l e. S.share_pos (back_.writes l) (back_.reads l) (p l) (hp l).0 (rw e refl);
@@ -691,8 +705,7 @@ mod _ {ps : Promises} {o : Calls} {q : Shares} {entry : World} {ts : List ℕ} {
         out_ l = ap (λ f. f l) z.out
 
         own_now : (l : Loc) → l.0 < w.next → now.own l ≡ w.own l - lent_ l
-        own_now l o =
-            ap (λ f. f l) z.own ∙ rw (older_ o) refl
+        own_now l o = ap (λ f. f l) z.own ∙ rw (older_ o) refl
 
         not_listed : listed ts w.next ≡ false
         not_listed = go (listed ts w.next) refl
@@ -742,7 +755,7 @@ mod _ {ps : Promises} {o : Calls} {q : Shares} {entry : World} {ts : List ℕ} {
               mine =
                   ap (λ f. f (right w.next)) z.own
                   ∙ rw (eqb_nat w.next, none_lent (right w.next) (new_ (right w.next) omega))
-                    (S.left_same 𝟙 𝟘 refl);
+                      (S.left_same 𝟙 𝟘 refl);
               low = due_low;
               young = λ l h. none_due l (new_ l (omega (h, z.next)));
             })
@@ -760,13 +773,13 @@ mod _ {ps : Promises} {o : Calls} {q : Shares} {entry : World} {ts : List ℕ} {
               mine =
                   own_now (right t) r.here
                   ∙ rw (none_lent (right t) (free_ (right t) e_))
-                    (S.left_same (w.own (right t)) 𝟘 refl)
+                      (S.left_same (w.own (right t)) 𝟘 refl)
                   ∙ r.mine;
               low = r.low;
               young = λ l h. r.young l (omega (h, z.next));
             }
 
-  begins : (rest : World → Type 1)
+  pub begins : (rest : World → Type 1)
       → ((now : World) (lent due : Shares)
           → Running_ ps entry ts id c m a w now lent due
           → rest now)
@@ -785,16 +798,17 @@ mod _ {ps : Promises} {o : Calls} {q : Shares} {entry : World} {ts : List ℕ} {
     less_reads = y.less_reads;
     requires = λ p now hp f. y.requires now (kept_for p hp now f);
     pays = y.pays;
-    back_writes = y.back_writes;
-    back_reads = y.back_reads;
+    back_writes = λ p now v l hp f e. y.back_writes now v l (kept_for p hp now f) p hp e;
+    back_reads = λ p now v l hp f e. y.back_reads now v l (kept_for p hp now f) p hp e;
     brings = λ p now v v' hp f e still. y.brings p now v v' hp (kept_for p hp now f) e still;
     then = λ p now hp z. then now (lent_ p hp) (due_ p hp) (running p hp now z);
   }
 
 -- The function starts the task `id`.
-pub starts_task : {ps : Promises} {o : Calls} {entry : World} {σ R A : Type 0} {g : Place σ}
-    {x : Scope} {d : Loc → Bool} {w : World} {s : σ} {post : Post σ R} {id : ℕ} {c : Duty A Unit}
-    {m : Mem A} {e : World → σ → Expr (A × ℕ)}
+pub starts_task :
+    {ps : Promises} {o : Calls} {entry : World} {σ R A : Type 0} {g : Place σ} {x : Scope}
+    {d : Loc → Bool} {w : World} {s : σ} {post : Post σ R} {id : ℕ} {c : Duty A Unit} {m : Mem A}
+    {e : World → σ → Expr (A × ℕ)}
     → Honest ps o
     → Open entry (g.get s) w
     → Valid w
@@ -806,7 +820,7 @@ pub starts_task : {ps : Promises} {o : Calls} {entry : World} {σ R A : Type 0} 
         → Running_ ps entry (g.get s) id c m (eval (e w s)).0 w now lent due
         → post C.next d now (g.set (w.next ∷ g.get s) s))
     → vc o x (start_task g id c m e) d w s post
-starts_task {ps} {o} {entry} {g = g} {x} {d} {w} {s} {post} {id} {c} {m} {e} h all valid busy older ok y
-    then =
+starts_task {ps} {o} {entry} {g = g} {x} {d} {w} {s} {post} {id} {c} {m} {e} h all valid busy older
+      ok y then =
     from_parts (e w s) ok
       (only busy (begins h all valid older y _ λ now lent due z. then now _ lent due z))

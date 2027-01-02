@@ -35,6 +35,8 @@ type valueBuilder struct {
 	created map[ir.Local]bool   // the objects that this function creates once
 	origins map[ir.Var]ir.Value // what a variable holds that never changes
 	changed map[types.Object]bool
+
+	group *taskGroup // see waitgroups.go
 }
 
 // Both contracts and executable code contain Go expressions. Only an

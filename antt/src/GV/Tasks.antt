@@ -2,8 +2,8 @@
 -- that it started with wg.Go and didn't wait for yet, and the rules for
 -- starting one and for waiting.
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
-from goverify.GV.Access use Access
 use goverify.GV.Access as A
+from goverify.GV.Access use Access
 use goverify.GV.Cmd as C
 from goverify.GV.Cmd use Calls, Cmd, Duty
 use goverify.GV.Expr as E
@@ -11,7 +11,7 @@ from goverify.GV.Expr use Expr, Fact, Says
 from goverify.GV.Locks use Mutexes
 from goverify.GV.Vc use Below, Grows, mine, right, settled, token
 use goverify.GV.World as W
-from goverify.GV.World use Loc, Lock, Mem, Shares, Val, Valid, World, alloc
+from goverify.GV.World use Full, Loc, Lock, Mem, Shares, Val, Valid, World, alloc, hold, seen
 use native.Bool as N
 use native.Int as Z
 from native.Rat use 𝟘, 𝟙, ◌+◌ as ◌+ᵠ◌, ◌<◌ as ◌<ᵠ◌, ◌≤◌ as ◌≤ᵠ◌
@@ -71,8 +71,8 @@ owed locks [] l = 𝟘
 owed locks (t ∷ ts) l = due_at (locks (token t)) l +ᵠ owed locks ts l
 
 -- The function started `t` after `entry` and can wait for it.
-pub record Running (entry : World) (next : ℕ) (locks : Mutexes) (own : Shares) (t : ℕ) : Type 0
-    where
+pub record Running (entry : World) (next : ℕ) (locks : Mutexes) (own : Shares) (t : ℕ)
+    : Type 0 where
   pub i : Lock
   pub p : W.Pending
   pub known : locks (token t) ≡ some i
@@ -102,7 +102,54 @@ Finished ps ts locks v = (t : ℕ) → listed ts t ≡ true → Kept_at ps (lock
 
 -- `Q` holds as soon as all tasks in `ts` are done.
 abbrev pub After : Promises → List ℕ → Mutexes → (World → Fact) → Type 0
-After ps ts locks Q = (v : World) → Grows locks v.locks → Finished ps ts locks v → Says (Q v)
+After ps ts locks Q = (v : World) → Grows locks v.locks → Finished ps ts locks v → Says (Q (seen v))
+
+-- ── What contracts say
+
+-- Tasks come after all mutexes in the order, whose ranks are below this number.
+abbrev pub limit : ℕ
+limit = 18446744073709551616
+
+-- The rank of a task. `depth` counts how often the function that the task runs
+-- starts tasks in tasks.
+abbrev pub rank_of : ℕ → ℕ
+rank_of depth = suc (limit + depth)
+
+-- The goroutine holds no mutex, so the function can wait for tasks. The lock of
+-- a task that the function is a part of comes after those that it waits for.
+pub record Unlocked (depth : ℕ) (w : World) : Type 0 where
+  pub alone : w.out ≡ λ _. 𝟘
+  pub after :
+      (l : Loc) → w.held l ≡ true → (i : Lock) × (w.locks l ≡ some i) × (limit + depth < i.rank)
+
+-- The function itself can use this memory now, while the tasks `ts` run.
+pub record Owns (ts : List ℕ) (a : Access) (now : World) : Type 0 where
+  pub apart : a.apart
+  pub full : (l : Loc) → a.writes l ≡ true → Full now l
+  pub part : (l : Loc) → a.reads l ≡ true → 𝟘 <ᵠ now.own l
+  pub outside : (l : Loc) → A.any a l ≡ true → listed ts l.0 ≡ false
+
+-- It can use this memory after it waited for the tasks `ts`.
+pub record Returns_ (ts : List ℕ) (a : Access) (now : World) : Type 0 where
+  pub apart : a.apart
+  pub full : (l : Loc) → a.writes l ≡ true → mine now l ≡ 𝟙
+  pub part : (l : Loc) → a.reads l ≡ true → 𝟘 <ᵠ mine now l
+  pub outside : (l : Loc) → A.any a l ≡ true → listed ts l.0 ≡ false
+
+-- What the function knows at any time about its tasks `ts` and about the memory
+-- `keeps` that it has to return: it still has all of it, or a task gives it
+-- back. It can always read what it borrowed for reading only.
+pub record Along (entry : World) (q : Shares) (keeps : Access) (ts : List ℕ) (now : World)
+    : Type 0 where
+  pub part : C.Part q
+  pub open_ : Open entry ts now
+  pub valid : Valid now
+  pub next : entry.next ≤ now.next
+  pub held : now.held ≡ entry.held
+  pub locks : Grows entry.locks now.locks
+  pub old : (l : Loc) → A.any keeps l ≡ true → l.0 < entry.next
+  pub has : A.Held keeps q (hold now (mine now))
+  pub reads : (l : Loc) → keeps.reads l ≡ true → keeps.writes l ≡ false → 𝟘 <ᵠ now.own l
 
 -- ── Commands
 
@@ -125,17 +172,13 @@ reserved w = alloc w tokens
 abbrev pub gives_back : {A : Type 0} → Duty A Unit → World → A → Access
 gives_back c v a = A.both (c.base.keeps v a) (c.base.gives v a tt v)
 
-abbrev pub start_task : {σ R A : Type 0}
-    → Place σ
-    → ℕ
-    → Duty A Unit
-    → Mem A
-    → (World → σ → Expr (A × ℕ))
-    → Cmd σ R
-start_task g id c m e =
-    C.bind e λ x. C.alloc (λ _ _. tokens) λ t.
-      C.seq (C.sync (C.task id c m (gives_back c) λ _ _. E.pure (t, x.0, x.1)))
-        (C.assign λ _ s. E.pure (g.set (t ∷ g.get s) s))
+abbrev pub start_task :
+    {σ R A : Type 0} → Place σ → ℕ → Duty A Unit → Mem A → (World → σ → Expr (A × ℕ)) → Cmd σ R
+start_task g id c m e = C.bind e λ x.
+    C.alloc (λ _ _. tokens)
+      λ t.
+        C.seq (C.sync (C.task id c m (gives_back c) λ _ _. E.pure (t, x.0, x.1)))
+          (C.assign λ _ s. E.pure (g.set (t ∷ g.get s) s))
 
 abbrev pub first : List ℕ → ℕ
 first [] = 0
@@ -173,23 +216,22 @@ pub record Way (ps : Promises) (entry : World) (ts : List ℕ) (w now : World) (
   pub own : (l : Loc) → listed ts l.0 ≡ false → mine now l ≡ mine w l
   pub more : (l : Loc) → listed ts l.0 ≡ false → w.own l ≤ᵠ now.own l
   pub heap : (l : Loc) → listed ts l.0 ≡ false → 𝟘 <ᵠ w.own l → now.heap l ≡ w.heap l
-  pub finished : (t : ℕ) → listed ts t ≡ true
+  pub finished : (t : ℕ)
+      → listed ts t ≡ true
       → listed rest t ≡ false
       → (v : World) → Onward ts now v
       → Kept_at ps (w.locks (token t)) v
 
 abbrev pub wait_all : {σ R : Type 0} → Promises → World → Place σ → Cmd σ R
 wait_all ps entry g =
-    C.bind {τ = World × List ℕ} (λ now s. E.pure (now, g.get s)) λ before.
-      C.loop
-        (λ old new. g.set (g.get new) old)
-        (λ _ s. E.pure (any_left (g.get s)))
-        (λ now s. E.that (Way ps entry before.1 before.0 now (g.get s)))
-        (λ _ _. A.none)
-        (λ _ s. E.pure (Z.of_nat (length (g.get s))))
-        (C.seq (C.sync (C.await λ _ s. E.pure (first (g.get s))))
-          (C.assign λ _ s. E.pure (g.set (others (g.get s)) s)))
-        C.skip
+    C.bind {τ = World × List ℕ} (λ now s. E.pure (now, g.get s))
+      λ before.
+        C.loop (λ old new. g.set (g.get new) old) (λ _ s. E.pure (any_left (g.get s)))
+          (λ now s. E.that (Way ps entry before.1 before.0 now (g.get s))) (λ _ _. A.none)
+          (λ _ s. E.pure (Z.of_nat (length (g.get s))))
+          (C.seq (C.sync (C.await λ _ s. E.pure (first (g.get s))))
+            (C.assign λ _ s. E.pure (g.set (others (g.get s)) s)))
+          C.skip
 
 -- ── Contracts
 

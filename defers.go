@@ -34,6 +34,9 @@ func (v *valueBuilder) deferCall(x *ast.DeferStmt) ir.Cmd {
 	if v.mutexMethod(c) != "" {
 		return v.deferMutex(c)
 	}
+	if v.groupMethod(c) != "" {
+		return v.deferGroup(c)
+	}
 	name, actuals := v.callee(c)
 	if name == "" {
 		v.rejectCall(c)

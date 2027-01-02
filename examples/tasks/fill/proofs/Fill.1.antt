@@ -1,0 +1,29 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Parts use parts
+from goverify.GV.Solve use nil_empty, text_len_is, words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use at_index
+use goverify.Generated.examples_tasks_fill_Fill_2e1 as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ given. (tt, λ given2. (omega (words, text_len_is), tt))),
+    λ requires. (grind only (routine, requires),
+      record {
+        meets = deps;
+        lent = record {
+          apart = grind only routine;
+          full = grind only (routine, start.writes);
+          part = grind only routine;
+        };
+        requires = λ _ _. tt;
+        then = λ r later _ _ returned.
+            finishes
+              (record {
+                apart = grind only routine;
+                full = grind only (routine, requires, returned.gains.full);
+                part = grind only routine;
+              })
+              λ back can i i<n. (grind only (routine, parts, requires, can, i<n, nil_empty args.xs),
+                unfold at_index in grind only (routine, parts, requires, returned.ensures, i<n));
+      }))

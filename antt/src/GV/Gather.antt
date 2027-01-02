@@ -1,0 +1,584 @@
+-- The routine steps of a proof about a function with a wait group.
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
+use goverify.GV.Access as A
+from goverify.GV.Access use Access, Held, Lent, amount, any, both, none as nothing_
+use goverify.GV.Cmd as C
+from goverify.GV.Cmd use Calls, Duty, Part
+from goverify.GV.Expr use Fact, Says
+from goverify.GV.Facts use eqb_nat, or_true
+from goverify.GV.Goroutine use scope
+from goverify.GV.LockSteps use more, same_locks
+use goverify.GV.Locks as L
+from goverify.GV.Locks use Mutexes, Settled, quiet
+from goverify.GV.Proof use exists
+use goverify.GV.Share as S
+from goverify.GV.Sound use Start, valid_alloc
+from goverify.GV.TaskSteps use Kept_for, Running_, Starts, Waited, asks, begins, pending, waits
+from goverify.GV.Tasks use
+    After, Along, Finished, Honest, Kept_at, Open, Place, Promises, Running, Unlocked, Way, due_at,
+    gives_back, kept_by, limit, listed, owed, rank_of, reserved, tokens, wait_all
+from goverify.GV.Vc use
+    Begins, Below, Ended, Frame, Grows, Holds, Scope, Still, avail, mine, right, settled, token, vc
+use goverify.GV.World as W
+from goverify.GV.World use Full, Loc, Lock, Mem, Shares, Val, Valid, World, hold, seen
+use native.Bool as N
+from native.Rat use ℚ, 𝟘, 𝟙, ◌+◌ as ◌+ᵠ◌, ◌<◌ as ◌<ᵠ◌, ◌≤◌ as ◌≤ᵠ◌
+use std.Bool as B
+from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some, some_inj
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ── At the start
+
+-- The function didn't start a task yet.
+pub open_none : {depth : ℕ} {w : World} → Unlocked depth w → Open w [] w
+open_none h = record {
+  each = λ t e. absurd cc;
+  apart = tt;
+  sum = λ l. ap (λ f. f l) h.alone;
+  clean = λ l e. absurd cc;
+}
+
+-- It can wait for tasks up to its own depth.
+pub before : {depth : ℕ} {w : World} (d : ℕ) → Unlocked depth w → d < depth → Below w (rank_of d)
+before {depth} {w} d h less l i held known =
+    let (j, there, low) = h.after l held in
+    let same_ : j ≡ i = some_inj.0 (sym there ∙ known) in
+    subst (λ (k : Lock). rank_of d < k.rank) same_ (omega (low, less))
+
+pub settled_start : {depth : ℕ} {w : World} → Unlocked depth w → Settled w.held w.locks
+settled_start h m e now grows = let (j, there, low) = h.after m e in there ∙ sym (grows m j there)
+
+-- ── Starting a task
+
+-- The conclusion is what the condition of wg.Go(f) computes to. So a proof
+-- doesn't have to name the arguments.
+pub starts_one :
+    {ps : Promises} {o : Calls} {q : Shares} {entry : World} {ts : List ℕ} {A : Type 0} {id : ℕ}
+    {c : Duty A Unit} {m : Mem A} {a : A} {rank : ℕ} {w : World} {rest : World → Type 1}
+    → Honest ps o
+    → Open entry ts w
+    → Valid w
+    → entry.next ≤ w.next
+    → Starts o q entry ts id c m a rank w
+    → ((now : World) (lent due : Shares) → Running_ ps entry ts id c m a w now lent due → rest now)
+    → Begins o q id c m (gives_back c) w.next a rank (reserved w) rest
+starts_one h all valid older y then = begins h all valid older y _ then
+
+-- ── A task that only borrows its memory
+
+-- The contract has a borrows clause, but neither keeps nor creates memory. So
+-- the task gives back just what it got.
+abbrev pub borrowed : {A : Type 0}
+    → (World → A → Access)
+    → (World → A → Fact)
+    → (World → A → Unit → World → Fact)
+    → Duty A Unit
+borrowed k pre post = quiet (record {
+  keeps = k;
+  takes = λ _ _. nothing_;
+  gives = λ _ _ _ _. nothing_;
+  pre = pre;
+  post = post;
+})
+
+in_both : (a : Access) (l : Loc) → any a l ≡ true → any (both a nothing_) l ≡ true
+in_both a l e = go (a.reads l) (a.writes l) e
+  where
+    go : (r b : Bool) → r || b ≡ true → (r || false) || (b || false) ≡ true
+    go true b e = refl
+    go false true e = refl
+    go false false e = absurd (false≢true e)
+
+of_both : (a : Access) (l : Loc) → any (both a nothing_) l ≡ true → any a l ≡ true
+of_both a l e = go (a.reads l) (a.writes l) e
+  where
+    go : (r b : Bool) → (r || false) || (b || false) ≡ true → r || b ≡ true
+    go true b e = refl
+    go false true e = refl
+    go false false e = absurd (false≢true e)
+
+-- What the task knows about its memory when it is done. The places that it only
+-- read are as at its start.
+pub record Done_ (a : Access) (now v : World) (Post : World → Type 0) : Type 0 where
+  pub reads : (l : Loc) → a.reads l ≡ true → a.writes l ≡ false → v.heap l ≡ now.heap l
+  pub own : Shares
+  pub ensures : Post (settled v own)
+
+none_both : (a : Access) (l : Loc) → any a l ≡ false → any (both a nothing_) l ≡ false
+none_both a l e = go (a.reads l) (a.writes l) e
+  where
+    go : (r b : Bool) → r || b ≡ false → (r || false) || (b || false) ≡ false
+    go true b e = absurd cc
+    go false true e = absurd cc
+    go false false e = refl
+
+reads_of : (a : Access) (l : Loc) → any a l ≡ true → a.writes l ≡ false → a.reads l ≡ true
+reads_of a l e n = go (a.reads l) (a.writes l) e n
+  where
+    go : (r b : Bool) → r || b ≡ true → b ≡ false → r ≡ true
+    go true b e n = refl
+    go false true e n = absurd cc
+    go false false e n = e
+
+-- The task ended in `v`, and the function collects its memory in `v'`. The old
+-- values are those of `now` for the task, and those of `start` for the function.
+pub record Handed (a : Access) (start now v v' : World) : Type 0 where
+  pub old : (l : Loc) → any a l ≡ true → now.heap l ≡ start.heap l
+  pub new : (l : Loc) → any a l ≡ true → v'.heap l ≡ v.heap l
+  pub lent : (l : Loc) → any a l ≡ true → 𝟘 <ᵠ start.own l
+  pub shows : (l : Loc) → any a l ≡ true → 𝟘 <ᵠ v'.own l
+  pub owns : (l : Loc) → a.writes l ≡ true → Full v' l
+  pub growth : v'.growth ≡ v.growth
+
+pub record Lending (o : Calls) (entry : World) (ts : List ℕ) {A : Type 0} (id : ℕ) (m : Mem A)
+    (k : World → A → Access) (pre : World → A → Fact) (post : World → A → Unit → World → Fact)
+    (a : A) (rank : ℕ) (w : World) : Type 1 where
+  pub meets : o.duty A Unit id ≡ some (borrowed k pre post)
+  pub told : (a : Val) (v v' : World) → o.claim id a v v' ≡ post v (m.dec a) tt v'
+  pub order : Below entry rank
+  pub apart : (k (seen (reserved w)) a).apart
+  pub full : (l : Loc) → (k (seen (reserved w)) a).writes l ≡ true → Full w l
+  pub part : (l : Loc) → (k (seen (reserved w)) a).reads l ≡ true → 𝟘 <ᵠ w.own l
+  pub outside : (l : Loc) → any (k (seen (reserved w)) a) l ≡ true → listed ts l.0 ≡ false
+  pub same_ : (now : World)
+      → Kept_for (k (seen (reserved w)) a) rank w now
+      → k (seen now) a ≡ k (seen (reserved w)) a
+  pub stays : (now v : World)
+      → Kept_for (k (seen (reserved w)) a) rank w now
+      → Done_ (k (seen (reserved w)) a) now v (λ v. Says (post now a tt v))
+      → k (seen v) a ≡ k (seen (reserved w)) a
+  pub requires : (now : World) → Kept_for (k (seen (reserved w)) a) rank w now → Says (pre now a)
+  pub ensures : (start now v v' : World)
+      → Handed (k (seen (reserved w)) a) start now v v'
+      → Says (post now a tt v)
+      → Says (post start a tt v')
+
+mod _ {o : Calls} {q : Shares} {entry : World} {ts : List ℕ} {A : Type 0} {id : ℕ} {m : Mem A}
+    {k : World → A → Access} {pre : World → A → Fact} {post : World → A → Unit → World → Fact}
+    {a : A} {rank : ℕ} {w : World} (y : Lending o entry ts id m k pre post a rank w)
+    (valid : Valid w) where
+  abbrev needs_ : Access
+  needs_ = k (seen (reserved w)) a
+
+  kept : (now : World) → Kept_for (both needs_ nothing_) rank w now → Kept_for needs_ rank w now
+  kept now f = record {
+    held = f.held;
+    out = f.out;
+    lock = f.lock;
+    task = f.task;
+    after = f.after;
+    next = f.next;
+    growth = f.growth;
+    locks = f.locks;
+    own = λ l e. f.own l (in_both needs_ l e);
+    heap = λ l e. f.heap l (in_both needs_ l e);
+    valid = f.valid;
+  }
+
+  first_of : (b : Bool) → b || false ≡ true → b ≡ true
+  first_of true e = refl
+  first_of false e = e
+
+  any_held : (l : Loc) → any needs_ l ≡ true → 𝟘 <ᵠ w.own l
+  any_held l e = go (needs_.writes l) refl
+    where
+      go : (b : Bool) → needs_.writes l ≡ b → 𝟘 <ᵠ w.own l
+      go true f = rw (y.full l f) S.zero_one
+      go false f =
+          y.part l (sym (ap (λ b. needs_.reads l || b) f ∙ B.or-false (needs_.reads l)) ∙ e)
+
+  older : (l : Loc) → any needs_ l ≡ true → (reserved w).heap l ≡ w.heap l
+  older l e = ap (λ b. cond b (tokens l.1) (w.heap l)) (go (N.ltb l.0 w.next) refl)
+    where
+      go : (b : Bool) → N.ltb l.0 w.next ≡ b → N.eqb l.0 w.next ≡ false
+      go true f = (N.eqb-eq-false_iff l.0 w.next).1 (grind only f)
+      go false f = absurd (any_held l e (S.le_of_eq ((valid l).fresh (grind only f))))
+
+  alone_ : (x : Access) → x.apart → (both x nothing_).apart
+  alone_ x e = (e, tt, λ l. go (x.reads l) (x.writes l))
+    where
+      go : (r b : Bool) → not (b && false) && true ≡ true
+      go r true = refl
+      go r false = refl
+
+  done_ : (now v : World) (p : Shares)
+      → Ended (borrowed k pre post) a p (reserved w) now v
+      → Done_ needs_ now v λ v. Says (post now a tt v)
+  done_ now v p z = record {
+    reads = λ l r n. z.reads l (ap (λ b. b || false) r) (ap (λ b. b || false) n);
+    own = _;
+    ensures = z.ensures;
+  }
+
+  some_ : (p : Shares)
+      → Part p
+      → (l : Loc) → any needs_ l ≡ true
+      → 𝟘 <ᵠ amount (both needs_ nothing_) p l
+  some_ p hp l e =
+      S.share_pos ((both needs_ nothing_).writes l) ((both needs_ nothing_).reads l) (p l) (hp l).0
+        (in_both needs_ l e)
+
+  pub lends : Starts o q entry ts id (borrowed k pre post) m a rank w
+  lends = record {
+    meets = y.meets;
+    told = y.told;
+    order = y.order;
+    lent = record {
+      apart = alone_ needs_ y.apart;
+      full = λ l e. y.full l (first_of _ e);
+      part = λ l e. y.part l (first_of _ e);
+    };
+    outside = λ l e. y.outside l (of_both needs_ l e);
+    less_writes = λ l e. e;
+    less_reads = λ l e. ap (λ b. b || (needs_.writes l || false)) e;
+    requires = λ now f. record {
+      reads = λ l. ap (λ x. x.reads l || false) (y.same_ now (kept now f));
+      writes = λ l. ap (λ x. x.writes l || false) (y.same_ now (kept now f));
+      apart =
+          alone_ (k (seen now) a) (subst (λ x. x.apart) (sym (y.same_ now (kept now f))) y.apart);
+      pre = y.requires now (kept now f);
+    };
+    pays = λ _ _. refl;
+    back_writes = λ now v l f p hp z e.
+        ap (λ x. x.writes l || false) (y.stays now v (kept now f) (done_ now v p z)) ∙ e;
+    back_reads = λ now v l f p hp z e.
+        ap (λ b. b || ((k (seen v) a).writes l || false))
+          (ap (λ x. x.reads l || false) (y.stays now v (kept now f) (done_ now v p z)) ∙ e);
+    brings = λ p now v v' hp f z still.
+        y.ensures
+          (W.past (pending w (amount (both needs_ nothing_) p) (amount (both needs_ nothing_) p)))
+          now (settled v _) (settled v' _)
+          (record {
+            old = λ l e. (kept now f).heap l e ∙ sym (older l e);
+            new = λ l e. still.heap l (some_ p hp l e);
+            lent = λ l e. some_ p hp l e;
+            shows = λ l e. some_ p hp l e;
+            owns = λ l e. rw e refl;
+            growth = still.growth;
+          })
+          z.ensures;
+  }
+
+-- ── While tasks run
+
+owed_same : (ts : List ℕ) {a b : Mutexes} → b ≡ a → (l : Loc) → owed b ts l ≡ owed a ts l
+owed_same ts e l = ap (λ f. owed f ts l) e
+
+-- A call leaves the tasks alone that the function started.
+pub open_call : {entry : World} {ts : List ℕ} {region moved : Loc → Bool} {w now : World}
+    → Open entry ts w
+    → Frame region moved w now
+    → ((t : ℕ) → listed ts t ≡ true → moved (right t) ≡ false)
+    → Open entry ts now
+open_call {entry} {ts} {w = w} {now} all frame kept_ = record {
+  each = λ t e.
+      let r = all.each t e in
+      record {
+        i = r.i;
+        p = r.p;
+        known = ap (λ f. f (token t)) frame.locks ∙ r.known;
+        task = r.task;
+        order = r.order;
+        old = r.old;
+        here = omega (r.here, frame.next);
+        mine = frame.own (right t) r.here (kept_ t e) ∙ r.mine;
+        low = r.low;
+        young = λ l h. r.young l (omega (h, frame.next));
+      };
+  apart = all.apart;
+  sum = λ l. ap (λ f. f l) frame.out ∙ all.sum l ∙ sym (owed_same ts frame.locks l);
+  clean = λ l e. owed_same ts frame.locks l ∙ all.clean l e;
+}
+
+-- What a task promised holds when it is done.
+pub collects :
+    {ps : Promises} {entry : World} {ts : List ℕ} {A : Type 0} {id : ℕ} {m : Mem A}
+    {k : World → A → Access} {pre : World → A → Fact} {post : World → A → Unit → World → Fact}
+    {a : A} {w now w' v : World} {lent due : Shares}
+    → Running_ ps entry ts id (borrowed k pre post) m a w now lent due
+    → ((x : Val) (v v' : World) → kept_by ps id x v v' → Says (post v (m.dec x) tt v'))
+    → Grows now.locks w'.locks
+    → Kept_at ps (w'.locks (token w.next)) v
+    → Says (post (W.past (pending w lent due)) a tt (settled v due))
+collects {ps} {ts = ts} {m = m} {post = post} {a} {w} {now} {w'} {v} {lent} {due} run keeps_ grows
+      done_ =
+    let r = run.open_.each w.next (ap (λ b. b || listed ts w.next) (eqb_nat w.next)) in
+    let same_ : w'.locks (token w.next) ≡ now.locks (token w.next) =
+      grows (token w.next) r.i r.known ∙ sym r.known in
+    subst (λ a. Says (post (W.past (pending w lent due)) a tt (settled v due))) (m.dec-enc a)
+      (keeps_ (m.enc a) _ _ (run.promised v (subst (λ i. Kept_at ps i v) same_ done_)))
+
+-- ── What the function has
+
+-- At the start
+pub along_start : {A B : Type 0} {c : C.Contract A B} {q : Shares} {depth : ℕ} {w : World} {a : A}
+    → Start c q w a
+    → Unlocked depth w
+    → Along w q (c.keeps (seen w) a) [] w
+along_start {c = c} {q} {w = w} {a} start h = record {
+  part = start.part;
+  open_ = open_none h;
+  valid = start.valid;
+  next = omega;
+  held = refl;
+  locks = λ _ _ e. e;
+  old = λ l e. exists start.valid l (some_ l e);
+  has = record {
+    apart = start.apart.0;
+    full = λ l e. mine_ l ∙ start.writes l (ap (λ b. b || (c.takes (seen w) a).writes l) e);
+    part = λ l e.
+        subst (λ x. q l ≤ᵠ x) (sym (mine_ l))
+          (start.reads l (ap (λ b. b || (c.takes (seen w) a).reads l) e));
+  };
+  reads = λ l e _. reads_ l e;
+}
+  where
+    mine_ : (l : Loc) → mine w l ≡ w.own l
+    mine_ l = ap (λ f. w.own l +ᵠ f l) h.alone ∙ S.sum_zero (w.own l) 𝟘 refl
+
+    reads_ : (l : Loc) → (c.keeps (seen w) a).reads l ≡ true → 𝟘 <ᵠ w.own l
+    reads_ l e =
+        S.lt_le (start.part l).0 (start.reads l (ap (λ b. b || (c.takes (seen w) a).reads l) e))
+
+    some_ : (l : Loc) → any (c.keeps (seen w) a) l ≡ true → 𝟘 <ᵠ w.own l
+    some_ l e = go ((c.keeps (seen w) a).reads l) refl
+      where
+        go : (b : Bool) → (c.keeps (seen w) a).reads l ≡ b → 𝟘 <ᵠ w.own l
+        go true f = reads_ l f
+        go false f =
+            let g : (c.keeps (seen w) a).writes l ≡ true =
+              sym (ap (λ b. b || (c.keeps (seen w) a).writes l) f) ∙ e in
+            rw (start.writes l (ap (λ b. b || (c.takes (seen w) a).writes l) g)) S.zero_one
+
+mod _ {entry : World} {q : Shares} {k : Access} {ts : List ℕ} {w : World}
+    (h : Along entry q k ts w) where
+  -- A change that leaves the shares of this memory alone
+  keeps_all : {now : World} (us : List ℕ)
+      → Open entry us now
+      → Valid now
+      → w.next ≤ now.next
+      → now.held ≡ w.held
+      → Grows w.locks now.locks
+      → ((l : Loc) → any k l ≡ true → mine now l ≡ mine w l)
+      → ((l : Loc) → k.reads l ≡ true → k.writes l ≡ false → 𝟘 <ᵠ now.own l)
+      → Along entry q k us now
+  keeps_all us all valid next held locks same_ reads = record {
+    part = h.part;
+    open_ = all;
+    valid = valid;
+    next = omega (h.next, next);
+    held = held ∙ h.held;
+    locks = more h.locks locks;
+    old = h.old;
+    has = record {
+      apart = h.has.apart;
+      full = λ l e. same_ l (ap (λ b. k.reads l || b) e ∙ or_true (k.reads l)) ∙ h.has.full l e;
+      part = λ l e.
+          subst (λ x. q l ≤ᵠ x) (sym (same_ l (ap (λ b. b || k.writes l) e))) (h.has.part l e);
+    };
+    reads = reads;
+  }
+
+  old_ : (l : Loc) → any k l ≡ true → l.0 < w.next
+  old_ l e = omega (h.old l e, h.next)
+
+  any_read : (l : Loc) → k.reads l ≡ true → any k l ≡ true
+  any_read l e = ap (λ b. b || k.writes l) e
+
+  pub not_task : (l : Loc) → any k l ≡ true → listed ts l.0 ≡ false
+  not_task l e = go (listed ts l.0) refl
+    where
+      go : (b : Bool) → listed ts l.0 ≡ b → listed ts l.0 ≡ false
+      go false f = f
+      go true f = absurd (omega ((h.open_.each l.0 f).old, h.old l e))
+
+  some_left : {x : ℚ} (l : Loc) → k.reads l ≡ true → x ≡ mine w l → 𝟘 <ᵠ x
+  some_left l r e = subst (λ x. 𝟘 <ᵠ x) (sym e) (S.lt_le (h.part l).0 (h.has.part l r))
+
+  -- After wg.Go(f). The task may only write where the function may.
+  pub along_task :
+      {ps : Promises} {A : Type 0} {id : ℕ} {m : Mem A} {k' : World → A → Access}
+      {pre : World → A → Fact} {post : World → A → Unit → World → Fact} {a : A} {now : World}
+      {lent due : Shares}
+      → Running_ ps entry ts id (borrowed k' pre post) m a w now lent due
+      → ((l : Loc)
+          → k.reads l ≡ true
+          → k.writes l ≡ false
+          → (k' (seen (reserved w)) a).writes l ≡ false)
+      → Along entry q k (w.next ∷ ts) now
+  along_task {k' = k'} {a = a} {now} run only =
+      keeps_all _ run.open_ run.valid omega run.held run.locks
+        (λ l e. run.returned l (old_ l e) refl refl)
+        λ l r n. go l r n (any (k' (seen (reserved w)) a) l) refl
+    where
+      go : (l : Loc)
+          → k.reads l ≡ true
+          → k.writes l ≡ false
+          → (b : Bool) → any (k' (seen (reserved w)) a) l ≡ b
+          → 𝟘 <ᵠ now.own l
+      go l r n false f =
+          subst (λ x. 𝟘 <ᵠ x)
+            (sym (run.own l (old_ l (any_read l r)) (none_both (k' (seen (reserved w)) a) l f)))
+            (h.reads l r n)
+      go l r n true f =
+          let o = only l r n in
+          run.part l (ap (λ b. b || false) (reads_of (k' (seen (reserved w)) a) l f o))
+            (ap (λ b. b || false) o)
+
+  -- After a call
+  pub along_call : {region moved : Loc → Bool} {now : World}
+      → Frame region moved w now
+      → Valid now
+      → ((l : Loc) → any k l ≡ true → moved l ≡ false)
+      → ((t : ℕ) → listed ts t ≡ true → moved (right t) ≡ false)
+      → Along entry q k ts now
+  along_call {now = now} frame valid stays others =
+      keeps_all ts (open_call h.open_ frame others) valid frame.next frame.held
+        (same_locks frame.locks)
+        (λ l e.
+          ap (λ x. x +ᵠ now.out l) (frame.own l (old_ l e) (stays l e))
+          ∙ ap (λ f. w.own l +ᵠ f l) frame.out)
+        λ l r n.
+          subst (λ x. 𝟘 <ᵠ x) (sym (frame.own l (old_ l (any_read l r)) (stays l (any_read l r))))
+            (h.reads l r n)
+
+  -- After a store
+  pub along_store : (l : Loc) (v : Val) → Along entry q k ts (W.write w l v)
+  along_store l v = record {
+    part = h.part;
+    open_ = h.open_;
+    valid = h.valid;
+    next = h.next;
+    held = h.held;
+    locks = h.locks;
+    old = h.old;
+    has = record { apart = h.has.apart; full = h.has.full; part = h.has.part };
+    reads = h.reads;
+  }
+
+  -- After a new variable or object
+  pub along_alloc : (v : ℕ → Val) → Along entry q k ts (W.alloc w v)
+  along_alloc v =
+      keeps_all ts
+        (record {
+          each = λ t e.
+              let r = h.open_.each t e in
+              record {
+                i = r.i;
+                p = r.p;
+                known = r.known;
+                task = r.task;
+                order = r.order;
+                old = r.old;
+                here = omega r.here;
+                mine = own_old t (right t) r.here refl ∙ r.mine;
+                low = r.low;
+                young = λ l f. r.young l (omega f);
+              };
+          apart = h.open_.apart;
+          sum = h.open_.sum;
+          clean = h.open_.clean;
+        })
+        (valid_alloc {w = w} v h.valid) omega refl (λ _ _ e. e)
+        (λ l e. ap (λ x. x +ᵠ w.out l) (own_old l.0 l (old_ l e) refl))
+        λ l r n.
+          subst (λ x. 𝟘 <ᵠ x) (sym (own_old l.0 l (old_ l (any_read l r)) refl)) (h.reads l r n)
+    where
+      own_old : (n : ℕ) (l : Loc) → n < w.next → l.0 ≡ n → (W.alloc w v).own l ≡ w.own l
+      own_old n l low e =
+          ap (λ b. cond b 𝟙 (w.own l)) ((N.eqb-eq-false_iff l.0 w.next).1 (omega (low, e)))
+
+  -- After wg.Wait()
+  pub along_wait : {ps : Promises} {now : World} → Waited ps ts w now → Along entry q k [] now
+  along_wait {now = now} z =
+      keeps_all []
+        (record { each = λ t e. absurd cc; apart = tt; sum = z.out; clean = λ l e. absurd cc })
+        z.valid z.next z.held z.locks (λ l e. all_now l ∙ z.own l (not_task l e))
+        λ l r n. some_left l r (z.own l (not_task l (any_read l r)))
+    where
+      all_now : (l : Loc) → mine now l ≡ now.own l
+      all_now l = ap (λ x. now.own l +ᵠ x) (z.out l) ∙ S.sum_zero (now.own l) 𝟘 refl
+
+  -- While it waits
+  pub along_way : {ps : Promises} {now : World} {us : List ℕ}
+      → Way ps entry ts w now us
+      → Along entry q k us now
+  along_way {now = now} {us} z =
+      keeps_all us z.open_ z.valid z.next z.held z.locks (λ l e. z.own l (not_task l e))
+        λ l r n. S.lt_le (h.reads l r n) (z.more l (not_task l (any_read l r)))
+
+-- ── Waiting
+
+-- The condition of wg.Wait, with what the function does in the world `now`
+pub waits_then :
+    {ps : Promises} {o : Calls} {entry : World} {σ : Type 0} (g : Place σ) {x : Scope}
+    {d : Loc → Bool} {w : World} {s : σ} {after_ : World → σ → Type 1}
+    → Honest ps o
+    → Open entry (g.get s) w
+    → Valid w
+    → x.busy ≡ true
+    → ((l : Loc) → w.held l ≡ entry.held l)
+    → Settled entry.held entry.locks
+    → Grows entry.locks w.locks
+    → ((now : World) (us : List ℕ) → Way ps entry (g.get s) w now us → Holds x now nothing_)
+    → ((now : World) → Waited ps (g.get s) w now → after_ now (g.set [] s))
+    → vc o x (wait_all {R = Unit} ps entry g) d w s λ r d now s. after_ now s
+waits_then g {after_ = after_} h all valid busy held settled_ grows keeps then =
+    waits {R = Unit} {g = g} {post = λ r d now s. after_ now s} h all valid busy held settled_ grows
+      keeps λ now d z. then now z
+
+both_none : {k : Access} {q : Shares} {w : World} → Held k q w → Held (both k nothing_) q w
+both_none {k} h = record {
+  apart = (h.apart, tt, λ l. go (k.writes l) (k.reads l));
+  full = λ l e. h.full l (first_of (k.writes l) e);
+  part = λ l e. h.part l (first_of (k.reads l) e);
+}
+  where
+    go : (b r : Bool) → not (b && false) && true ≡ true
+    go true r = refl
+    go false r = refl
+
+    first_of : (b : Bool) → b || false ≡ true → b ≡ true
+    first_of true e = refl
+    first_of false e = e
+
+-- What the function returns when no task runs
+pub all_back : {entry : World} {q : Shares} {k : Access} {w : World}
+    → Along entry q k [] w
+    → Held (both k nothing_) q w
+all_back {q = q} {w = w} h = both_none (record {
+  apart = h.has.apart;
+  full = λ l e. sym (all_now l) ∙ h.has.full l e;
+  part = λ l e. subst (λ x. q l ≤ᵠ x) (all_now l) (h.has.part l e);
+})
+  where
+    all_now : (l : Loc) → mine w l ≡ w.own l
+    all_now l = ap (λ x. w.own l +ᵠ x) (h.open_.sum l) ∙ S.sum_zero (w.own l) 𝟘 refl
+
+-- wg.Wait in the function with the contract `c`
+pub waits_along :
+    {ps : Promises} {o : Calls} {entry : World} {q : Shares} {A B σ : Type 0} (c : Duty A B) (a : A)
+    (g : Place σ) {d : Loc → Bool} {w : World} {s : σ} {after_ : World → σ → Type 1} {depth : ℕ}
+    → Honest ps o
+    → Unlocked depth entry
+    → Along entry q (c.base.keeps (seen entry) a) (g.get s) w
+    → c.gathers ≡ true
+    → ((now : World) (us : List ℕ)
+        → Along entry q (c.base.keeps (seen entry) a) us now
+        → c.base.keeps (seen now) a ≡ c.base.keeps (seen entry) a)
+    → ((now : World)
+        → Waited ps (g.get s) w now
+        → Along entry q (c.base.keeps (seen entry) a) [] now
+        → after_ now (g.set [] s))
+    → vc o (scope c q entry a) (wait_all {R = Unit} ps entry g) d w s λ r d now s. after_ now s
+waits_along {q = q} c a g honest start h gathers fixed then =
+    waits_then g honest h.open_ h.valid refl (λ m. ap (λ f. f m) h.held) (settled_start start)
+      h.locks
+      (λ now us z.
+        let along = along_way h z in
+        subst (λ b. Held (both (c.base.keeps (seen now) a) nothing_) q (avail b now)) (sym gathers)
+          (both_none
+            (subst (λ k. Held k q (hold now (mine now))) (sym (fixed now us along)) along.has)))
+      λ now z. then now z (along_wait h z)

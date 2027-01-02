@@ -398,11 +398,13 @@ pub record First (t : ℕ) (i : Lock) (lent : Shares) (w now : World) : Type 0 w
   pub task : now.locks (token t) ≡ some i
   pub held : now.held ≡ λ m. same m (token t)
   pub own : now.own ≡ lent
+  pub out : now.out ≡ λ _. 𝟘
   pub heap : (x : Loc) → 𝟘 <ᵠ lent x → now.heap x ≡ w.heap x
   pub valid : Valid now
 
 -- What the function knows after it started a task
-pub record Begun (needs : Access) (t : ℕ) (i : Lock) (lent due : Shares) (w now : World) : Type 0 where
+pub record Begun (needs : Access) (t : ℕ) (i : Lock) (lent due : Shares) (w now : World)
+    : Type 0 where
   pub next : w.next ≤ now.next
   pub growth : now.growth ≡ w.growth
   pub locks : Grows w.locks now.locks
@@ -414,6 +416,16 @@ pub record Begun (needs : Access) (t : ℕ) (i : Lock) (lent due : Shares) (w no
   pub heap : (x : Loc) → 𝟘 <ᵠ now.own x → now.heap x ≡ w.heap x
   pub task : now.locks (token t) ≡ some i
   pub valid : Valid now
+
+-- How a task leaves its memory: `w` is the world in which its arguments were
+-- ready, `now` the one of its first turn and `v` the one of its last turn.
+pub record Ended {A : Type 0} (c : C.Duty A Unit) (a : A) (p : Shares) (w now v : World)
+    : Type 0 where
+  pub ensures : Says (c.base.post now a tt (settled v (amount (returns c.base now a tt v) p)))
+  pub reads : (l : Loc)
+      → (needs c.base w a).reads l ≡ true
+      → (needs c.base w a).writes l ≡ false
+      → v.heap l ≡ now.heap l
 
 -- A function returns nothing to the goroutine that started it, so its contract
 -- says what the task gives back: `back`, a part of what it got, and the ensures
@@ -438,10 +450,22 @@ pub record Begins {A : Type 0} (o : Calls) (q : Shares) (id : ℕ) (c : C.Duty A
       → Waits c a w now
   pub pays :
       (v : World) (l : Loc) → c.debts (seen v) a tt (λ l. same l (token t)) l ≡ same l (token t)
-  pub back_writes : (now v : World) (l : Loc)
+  pub back_writes : (p : Shares) (now v : World) (l : Loc)
+      → Part p
+      → First t
+          (registered id m a rank w (amount (needs c.base w a) p) (amount (back (seen w) a) p))
+          (amount (needs c.base w a) p)
+          w now
+      → Ended c a p w now v
       → (back (seen w) a).writes l ≡ true
       → (returns c.base now a tt v).writes l ≡ true
-  pub back_reads : (now v : World) (l : Loc)
+  pub back_reads : (p : Shares) (now v : World) (l : Loc)
+      → Part p
+      → First t
+          (registered id m a rank w (amount (needs c.base w a) p) (amount (back (seen w) a) p))
+          (amount (needs c.base w a) p)
+          w now
+      → Ended c a p w now v
       → (back (seen w) a).reads l ≡ true
       → any (returns c.base now a tt v) l ≡ true
   pub brings : (p : Shares) (now v v' : World)
@@ -450,7 +474,7 @@ pub record Begins {A : Type 0} (o : Calls) (q : Shares) (id : ℕ) (c : C.Duty A
           (registered id m a rank w (amount (needs c.base w a) p) (amount (back (seen w) a) p))
           (amount (needs c.base w a) p)
           w now
-      → Says (c.base.post now a tt (settled v (amount (returns c.base now a tt v) p)))
+      → Ended c a p w now v
       → Still (amount (back (seen w) a) p) v v'
       → Says (
           c.base.post
@@ -465,7 +489,9 @@ pub record Begins {A : Type 0} (o : Calls) (q : Shares) (id : ℕ) (c : C.Duty A
             (settled v' (amount (back (seen w) a) p)))
   pub then : (p : Shares) (now : World)
       → Part p
-      → Begun (needs c.base w a) t
+      → Begun
+          (needs c.base w a)
+          t
           (registered id m a rank w (amount (needs c.base w a) p) (amount (back (seen w) a) p))
           (amount (needs c.base w a) p)
           (amount (back (seen w) a) p)

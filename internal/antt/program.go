@@ -15,7 +15,7 @@ import (
 
 // imports lists the names that a generated module may use.
 var imports = []struct{ module, names string }{
-	{"goverify.GV.Access", "A"}, {"goverify.GV.Cmd", "C"}, {"goverify.GV.Expr", "E"}, {"goverify.GV.Interface", "I"}, {"goverify.GV.Contents", "K"}, {"goverify.GV.Operators", "O"}, {"goverify.GV.Recursion", "R"}, {"goverify.GV.Sound", "S"}, {"goverify.GV.Owned", "T"}, {"goverify.GV.Vc", "V"}, {"goverify.GV.World", "W"}, {"goverify.GV.Goroutine", "Y"}, {"goverify.GV.Locks", "L"}, {"goverify.GV.LockSteps", "P"},
+	{"goverify.GV.Access", "A"}, {"goverify.GV.Cmd", "C"}, {"goverify.GV.Expr", "E"}, {"goverify.GV.Interface", "I"}, {"goverify.GV.Contents", "K"}, {"goverify.GV.Operators", "O"}, {"goverify.GV.Recursion", "R"}, {"goverify.GV.Sound", "S"}, {"goverify.GV.Owned", "T"}, {"goverify.GV.Vc", "V"}, {"goverify.GV.World", "W"}, {"goverify.GV.Goroutine", "Y"}, {"goverify.GV.Locks", "L"}, {"goverify.GV.LockSteps", "P"}, {"goverify.GV.Tasks", "U"},
 	{"native.Int", "Z"},
 	{"goverify.GV.Objects", "J"}, {"goverify.GV.Runner", "B"}, {"goverify.GV.Execute", "X"}, {"goverify.GV.Floats", "F"},
 	{"goverify.GV.World", "Shares"}, {"Prim.Native.Nat", "suc ℕ ◌*◌ ◌+◌ ◌<◌ ◌≤◌"}, {"native.Int", "ℤ"}, {"std.Bool", "Bool cond false not true ◌&&◌ ◌||◌"},
@@ -200,6 +200,9 @@ func contract(b *strings.Builder, defs *definitions, p *ir.Contract, name, args 
 		}
 	}
 	requires := also(facts(fits...), also(pre.sampled(p.Pre), pre.sampled(p.Borrows)))
+	if p.Depth > 0 {
+		requires = app("E.also", that(app("U.Unlocked", atom(strconv.Itoa(p.Depth)), atom("now"))), requires)
+	}
 	ensures = also(facts(returned...), ensures)
 	result := flat(defs.resultType(p))
 	entry, exit := "now args", "now args result final"
@@ -272,6 +275,8 @@ func moduleFor(p *ir.Program, testing, linked bool, name string) (string, *defin
 			} else {
 				zero = defs.zeroValue(v.Type)
 			}
+		} else if v.Tasks {
+			typ, zero = atom("(List ℕ)"), atom("[]")
 		}
 		fields[i] = field{fieldName(v.Name), typ}
 		initial[i] = fields[i].name + " = " + flat(zero)
@@ -296,6 +301,7 @@ func moduleFor(p *ir.Program, testing, linked bool, name string) (string, *defin
 		define(&b, "vars", "Args → Vars", lambda("args", atom("record { "+strings.Join(initial, "; ")+" }")))
 	}
 	define(&b, "scope", "Shares → W.World → Args → V.Scope", atom(scope))
+	taskGroup(&b, defs, p)
 	body := m.command(p.Body)
 	defs.bodies["body"] = body
 	define(&b, "body", "W.World → Args → C.Cmd Vars "+result, lambda("entry args", body))
@@ -375,6 +381,10 @@ func assigned(c ir.Cmd, vars map[ir.Var]bool) {
 		vars[x.Var] = true
 	case ir.Range:
 		vars[x.Counter] = true
+	case ir.StartTask:
+		vars[x.Group] = true
+	case ir.WaitTasks:
+		vars[x.Group] = true
 	}
 	_, inside := ir.Parts(c)
 	for _, c := range inside {
@@ -601,6 +611,10 @@ func (m commands) command(c ir.Cmd) term {
 		return m.locking(x)
 	case ir.Start:
 		return m.start(x)
+	case ir.StartTask:
+		return m.startTask(x)
+	case ir.WaitTasks:
+		return app("U.wait_all", atom("promises"), atom("entry"), atom("group"))
 	case ir.Loop:
 		if m.testing && !ir.Executable(x.Measure) {
 			guard.Reject("the model can't run a loop with a measure over sets, multisets or dicts")
@@ -701,7 +715,7 @@ func (m commands) store(x ir.Store) term {
 func (m commands) allocate(x ir.New) term {
 	v, id := m.name("x"), m.name("obj")
 	cells := app("W.enc", m.defs.encoding(x.Value.Type), atom(v))
-	if st, ok := guard.Underlying(x.Value.Type).(*types.Struct); ok && !ir.IsMutex(x.Value.Type) {
+	if st, ok := guard.Underlying(x.Value.Type).(*types.Struct); ok && !ir.IsSync(x.Value.Type) {
 		cells = atom("[]")
 		for i := st.NumFields() - 1; i >= 0; i-- {
 			cells = app("◌∷◌", app("W.enc", m.defs.encoding(st.Field(i).Type()), selectField(atom(v), i)), cells)
@@ -832,6 +846,15 @@ func (m commands) call(x ir.Call) term {
 
 // arguments evaluates the arguments of a call and puts them in a record.
 func (m commands) arguments(id int, record ir.Value) term {
+	return m.argumentsFor(id, record, func(typ string, args term) term {
+		if args.head == "tt" {
+			return pure(args)
+		}
+		return app("E.pure {A = "+typ+"}", args)
+	})
+}
+
+func (m commands) argumentsFor(id int, record ir.Value, finish func(typ string, args term) term) term {
 	target := guard.Ptr(guard.At(m.program.Helpers, id))
 	args := recordFields(record)
 	name := "Args"
@@ -843,9 +866,9 @@ func (m commands) arguments(id int, record ir.Value) term {
 	pack = func(i int) term {
 		if i == len(args) {
 			if i == 0 {
-				return pure(atom("tt"))
+				return finish(name, atom("tt"))
 			}
-			return app("E.pure {A = "+name+"}", atom("(record { "+strings.Join(values, "; ")+" })"))
+			return finish(name, atom("(record { "+strings.Join(values, "; ")+" })"))
 		}
 		return m.bind(m.value(args[i]), func(a term) term {
 			values[i] = inputName(target, i) + " = " + flat(a)
