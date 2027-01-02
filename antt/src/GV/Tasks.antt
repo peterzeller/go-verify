@@ -137,18 +137,17 @@ pub record Returns_ (ts : List ℕ) (a : Access) (now : World) : Type 0 where
   pub outside : (l : Loc) → A.any a l ≡ true → listed ts l.0 ≡ false
 
 -- What the function knows at any time about its tasks `ts` and about the memory
--- `keeps` that it has to return: it still has all of it, or a task gives it
--- back. It can always read what it borrowed for reading only.
-pub record Along (entry : World) (q : Shares) (keeps : Access) (ts : List ℕ) (now : World)
-    : Type 0 where
-  pub part : C.Part q
+-- `keeps` that it has to return: it still has as much of it as at the start, or
+-- a task gives it back. It can always read what it borrowed for reading only.
+pub record Along (entry : World) (keeps : Access) (ts : List ℕ) (now : World) : Type 0 where
   pub open_ : Open entry ts now
   pub valid : Valid now
   pub next : entry.next ≤ now.next
   pub held : now.held ≡ entry.held
   pub locks : Grows entry.locks now.locks
   pub old : (l : Loc) → A.any keeps l ≡ true → l.0 < entry.next
-  pub has : A.Held keeps q (hold now (mine now))
+  pub some_ : (l : Loc) → A.any keeps l ≡ true → 𝟘 <ᵠ entry.own l
+  pub has : (l : Loc) → A.any keeps l ≡ true → mine now l ≡ entry.own l
   pub reads : (l : Loc) → keeps.reads l ≡ true → keeps.writes l ≡ false → 𝟘 <ᵠ now.own l
 
 -- ── Commands

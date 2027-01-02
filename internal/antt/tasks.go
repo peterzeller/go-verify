@@ -76,3 +76,32 @@ func (m commands) startTask(x ir.StartTask) term {
 	n := strconv.Itoa(x.ID)
 	return app("U.start_task", atom("group"), atom(n), dutyOf(m.program, x.ID), atom("mem"+n), inBody(start))
 }
+
+// gathered is a formula in the body of a function with a wait group. Its
+// permissions become a fact: the function has this memory now, while its tasks
+// may have the rest.
+func (m commands) gathered(v ir.Value) term {
+	f := m.fact(v)
+	if a := m.access(v); a.head != noAccess.head {
+		f = also(that(app("U.Owns", m.tasks(), a, atom("now"))), f)
+	}
+	return f
+}
+
+// tasks is the list of the tasks that the function can wait for.
+func (p printer) tasks() term {
+	return p.variable(ir.Var(slices.IndexFunc(p.vars, func(v ir.Variable) bool { return v.Tasks })))
+}
+
+// afterTasks says what holds as soon as the tasks are done, in any world where
+// they kept their promises.
+func (p printer) afterTasks(x ir.AfterTasks) term {
+	f := p.fact(x.X)
+	if !isTrivial(f) {
+		f = that(app("U.After", atom("promises"), p.tasks(), atom("now.locks"), lambda("now", f)))
+	}
+	if a := p.access(x.X); a.head != noAccess.head {
+		f = also(that(app("U.Returns_", p.tasks(), a, atom("now"))), f)
+	}
+	return f
+}

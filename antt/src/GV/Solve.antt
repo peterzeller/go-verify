@@ -102,6 +102,12 @@ pub word_is : {A : Type 0} (s : Slice A) (n : ℕ) → n ≤ s.size → Is (to_i
 word_is s n h =
     let small : n < word_limit = omega (h, s.fits, s.small) in is_nat n (to_int_word n small)
 
+-- What `len(s) == len(t)` says
+pub same_size : {A B : Type 0} (s : Slice A) (t : Slice B) → len s ≡ len t → s.size ≡ t.size
+unfolding len
+same_size s t e =
+    sym (word_is s s.size omega).0 ∙ ap (λ x. up (to_int x)) e ∙ (word_is t t.size omega).0
+
 -- The variable of a `for` loop that is not negative, and one more than it
 pub int_is : (x : Word) → Z.◌≤◌ Z.𝟘 (to_int x) → Is (to_int x) (up (to_int x))
 int_is x h = (refl, omega (numbers, h))
@@ -279,6 +285,13 @@ pub at_elsewhere :
 unfolding at_index
 at_elsewhere m w t i v s j h =
     let e : N.eqb s.id t.id ≡ false = (N.eqb-eq-false_iff s.id t.id).1 h in rw e refl
+
+-- The write is to another place.
+pub at_beside : {A : Type 0} (m : Mem A) (w : World) (l : Loc) (v : Val) (s : Slice A) (i : ℕ)
+    → same (elem s i) l ≡ false
+    → at_index m (write w l v) s i ≡ at_index m w s i
+unfolding at_index
+at_beside m w l v s i h = ap (λ b. m.dec (cond b v (w.heap (elem s i)))) h
 
 -- A prefix `s[:n]` shares its elements with `s`.
 pub at_prefix : {A : Type 0} (m : Mem A) (w : World) (s : Slice A) (n i : ℕ)

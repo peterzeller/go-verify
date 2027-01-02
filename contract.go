@@ -34,6 +34,8 @@ type logic struct {
 	fieldsOf string
 	// shared are the mutexes that the contract says are shared.
 	shared []ir.Mutex
+	// tasks is the wait group of the function, in an invariant or assert.
+	tasks *taskGroup
 }
 
 // terms holds the placeholders and definitions of one contract.
@@ -1067,6 +1069,8 @@ func (l *logic) call(x *expr) ast.Expr {
 		return l.hold(l.sharedMutex(arg("shared")), "shared(...)")
 	case "held":
 		return l.hold(l.heldMutex(arg("held")), "held(...)")
+	case "after":
+		return l.hold(l.afterTasks(x), "after(...)")
 	case "sametype":
 		return l.hold(l.sameType(x), "sametype(...)")
 	case "integer":

@@ -2,6 +2,7 @@ package main
 
 import (
 	"go/ast"
+	"go/token"
 	"go/types"
 
 	"github.com/peterzeller/go-verify/internal/guard"
@@ -175,4 +176,20 @@ func (v *valueBuilder) checkGroups(fn *function) {
 			}
 		}
 	}
+}
+
+// afterTasks elaborates after(&wg, P), which says what will hold as soon as all
+// tasks are done that the function started so far.
+func (l *logic) afterTasks(x *expr) ir.Value {
+	if len(x.args) != 2 {
+		fail(invalid, x.pos, "after expects two arguments, for example after(&wg, forall i in 0..n { xs[i] == 0 })")
+	}
+	if l.old {
+		fail(invalid, x.pos, "after can't stand inside old")
+	}
+	at := x.arg(0)
+	if l.tasks == nil || at.form != unaryExpr || at.tok != token.AND || at.arg(0).form != nameExpr || at.arg(0).text != l.tasks.obj.Name() {
+		fail(invalid, at.pos, "expected the address of a sync.WaitGroup that this function declared before, for example after(&wg, ...) in a loop invariant")
+	}
+	return boolNode(ir.AfterTasks{Group: l.tasks.tasks, X: l.assertion(x.arg(1))})
 }

@@ -73,7 +73,8 @@ conditions w q args o start deps = ((tt, λ _. tt),
                     let all =
                       along_call all returned.frame returned.valid (grind only routine)
                         λ t e. grind only routine in
-                    waits_along G.spec_duty args G.group deps.2 requires.0 all refl (λ _ _ _. refl)
+                    waits_along G.spec_duty args G.group deps.2 start requires.0 all refl
+                      (λ _ _ _. refl)
                       λ end waited whole.
                         let first =
                           collects {w' = later} {v = end} run (λ _ _ _ k. k)
@@ -108,7 +109,7 @@ conditions w q args o start deps = ((tt, λ _. tt),
                                 ∙ (returned.ensures (i - k) (omega (after_, i<n, n_is))).1
                           ] in
                         record {
-                          owned = λ _ _. all_back whole;
+                          owned = λ _ _. all_back start whole;
                           ensures = λ back can i i<n. ((omega i<n,
                                 can (elem args.xs i) (B.or-false _ ∙ in_region args.xs i i<n)),
                               at_kept mem_bits args.xs i refl ∙ halves i i<n (dec_lt i k));

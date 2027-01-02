@@ -600,6 +600,9 @@ func (m commands) command(c ir.Cmd) term {
 			}
 			return app("C.check", atom(strconv.Itoa(id)), inBody(m.fact(x.Formula)), inBody(atom("A.none")))
 		}
+		if m.program.Contract.Gathers {
+			return app("C.check", atom(strconv.Itoa(x.ID)), inBody(m.gathered(x.Formula)), inBody(noAccess))
+		}
 		return app("C.check", atom(strconv.Itoa(x.ID)), inBody(m.fact(x.Formula)), inBody(m.access(x.Formula)))
 	case ir.Store:
 		return m.store(x)
@@ -624,7 +627,7 @@ func (m commands) command(c ir.Cmd) term {
 			post.loops += countLoops(x.Body)
 			return app("C.loop", m.change(x), m.part(name+"_test", "E.Expr Bool", m.at(x.Test)),
 				m.part(name+"_invariant", "E.Fact", m.invariant(x.Invariant)),
-				m.part(name+"_holds", "A.Access", inBody(m.access(x.Invariant))),
+				m.part(name+"_holds", "A.Access", inBody(m.loopAccess(x.Invariant))),
 				m.part(name+"_measure", "E.Expr ℤ", m.at(x.Measure)),
 				body.command(x.Body), post.command(x.Post))
 		})
@@ -644,7 +647,7 @@ func (m commands) command(c ir.Cmd) term {
 			return app("C.range", m.change(x), size, atom("(λ s. s."+counter+")"),
 				atom("(λ s. record s { "+counter+" = suc s."+counter+" })"),
 				m.part(name+"_invariant", "E.Fact", m.invariant(x.Invariant)),
-				m.part(name+"_holds", "A.Access", inBody(m.access(x.Invariant))),
+				m.part(name+"_holds", "A.Access", inBody(m.loopAccess(x.Invariant))),
 				body.command(x.Body))
 		})
 		return app("C.bind", m.at(x.X), lambda(local(x.ID), app("C.seq", start, loop)))
@@ -669,6 +672,10 @@ func (m commands) command(c ir.Cmd) term {
 // permissions by itself.
 func (m commands) invariant(v ir.Value) term {
 	out := m.sampled(v)
+	if m.program.Contract.Gathers {
+		keeps := app("spec_keeps", app("W.seen", atom("entry")), atom("args"))
+		out = also(that(app("U.Along", atom("entry"), keeps, m.tasks(), atom("now"))), m.gathered(v))
+	}
 	if ir.DependsOnMemory(m.inputs.Borrows) {
 		out = also(m.sampled(m.inputs.Borrows), out)
 	}
@@ -676,6 +683,15 @@ func (m commands) invariant(v ir.Value) term {
 		out = app("E.also", app("E.that", app("L.Steady", atom(m.steady+".0"), atom(m.steady+".1"), atom("now"))), out)
 	}
 	return inBody(out)
+}
+
+// loopAccess is the memory that a loop needs in addition to what the function
+// borrows. With a wait group the invariant says it.
+func (m commands) loopAccess(v ir.Value) term {
+	if m.program.Contract.Gathers {
+		return noAccess
+	}
+	return m.access(v)
 }
 
 func (m commands) store(x ir.Store) term {

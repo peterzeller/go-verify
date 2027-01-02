@@ -1,0 +1,157 @@
+from Prim.Native.Nat use suc, ℕ, ◌<◌
+from goverify.GV.Access use any
+from goverify.GV.Auto use routine
+from goverify.GV.Expr use checked
+from goverify.GV.Facts use in_region, not_nil
+from goverify.GV.Gather use
+    all_back, along_start, along_task, before, done_before, done_new, holds_back, lends, not_task,
+    owns_task, starts_one, waits_along
+from goverify.GV.Goroutine use Conditions
+from goverify.GV.LockSteps use more
+from goverify.GV.Parts use in_view
+use goverify.GV.Share as S
+from goverify.GV.Solve use at_kept, below_next, numbers, same_size, ◌&◌
+from goverify.GV.Steps use at_end, at_start, computed, goes_on, index, ranges
+from goverify.GV.Vc use settled
+from goverify.GV.World use at_index, elem, get, mem_bits, mul, seen, to_int, word
+use goverify.Generated.examples_tasks_squares_Squares as G
+use native.Int as Z
+from native.Int use up
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Bool use true
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. tt),
+    λ requires.
+      let same_len : args.xs.size ≡ args.ys.size = same_size args.xs args.ys requires.1 in
+      let all = along_start {c = G.spec} start requires.0 in
+      ranges (holds_back start all) (record { held = λ _. refl; locks = λ _ _ known. known }, (all,
+          (record {
+            apart = tt;
+            full = λ l e. start.writes l (grind only (routine, e, at_start));
+            part = λ l e. absurd cc;
+            outside = λ _ _. refl;
+          },
+          ((omega (numbers, at_start), tt),
+          λ v grows done_ i i<0. absurd (omega (at_start, i<0))))))
+        (λ now u here test.
+          let at = index args.xs {i = u.loop1_index} test in
+          let k : ℕ = up (to_int (word u.loop1_index)) in
+          let (i≤n, (steady, (all, (owns, (_, squares))))) = here.invariant in
+          starts_one {ps = G.promises} deps.1 all.open_ all.valid all.next
+            (lends
+              (record {
+                meets = deps.0;
+                told = deps.1.0;
+                order = before 0 requires.0 omega;
+                apart = (tt, tt,
+                    λ l. grind only (routine, at.now, at.inside, same_len, start.apart.0.2 l));
+                full = λ l e. owns.full l (grind only (routine, e, at.now, at.inside, same_len));
+                part = λ l e.
+                    all.reads l (grind only (routine, e, at.now, at.inside, same_len))
+                      (grind only (routine, e, at.now, at.inside, start.apart.0.2 l));
+                outside =
+                    λ l e. not_task all l (grind only (routine, e, at.now, at.inside, same_len));
+                same_ = λ _ _. refl;
+                stays = λ _ _ _ _. refl;
+                requires = λ now first.
+                    omega (numbers, at.now, at.inside, same_len, args.xs.fits, args.ys.fits);
+                ensures = λ old now v v' z (_, (_, (_, square_))).
+                    let in_y : any
+                          (G.helper0_keeps (seen now)
+                            (record { xs = args.xs; ys = args.ys; i = word u.loop1_index }))
+                          (elem args.ys k)
+                        ≡ true =
+                      grind only (routine,
+                        in_view args.ys k (suc k) k
+                          (not_nil args.ys {i = k} (omega (at.now, at.inside, same_len))) omega
+                          omega) in
+                    let in_x : any
+                          (G.helper0_keeps (seen now)
+                            (record { xs = args.xs; ys = args.ys; i = word u.loop1_index }))
+                          (elem args.xs k)
+                        ≡ true =
+                      grind only (routine,
+                        in_view args.xs k (suc k) k
+                          (not_nil args.xs {i = k} (omega (at.now, at.inside))) omega omega) in
+                    let y =
+                      at_kept mem_bits {w = v} {now = v'} args.ys k (z.new (elem args.ys k) in_y) in
+                    let x =
+                      at_kept mem_bits {w = v} {now = v'} args.xs k (z.new (elem args.xs k) in_x) in
+                    let shows_x : (Z.◌≤◌ Z.𝟘 (to_int (word u.loop1_index)))
+                        × (k < args.xs.size)
+                        × (𝟘 <ᵠ v'.own (elem args.xs k)) =
+                      (omega (numbers, at.now), omega (at.now, at.inside), z.shows _ in_x) in
+                    ((omega (numbers, at.now), omega (at.now, at.inside, same_len), z.shows _ in_y),
+                      (shows_x, (shows_x, rw (y, x) square_)));
+              })
+              all.valid)
+            λ now lent due run.
+              let old = all in
+              let all =
+                along_task all run
+                  λ l r n. grind only (routine, r, n, at.now, at.inside, same_len) in
+              goes_on at.inside (holds_back start all)
+                (record {
+                  held = λ m. ap (λ f. f m) run.held ∙ steady.held m;
+                  locks = more steady.locks run.locks;
+                },
+                  (all,
+                  (owns_task run here.valid owns tt
+                    (λ l e. grind only (routine, e, at.now, at.next)) (λ l e. absurd cc)
+                    λ l e.
+                      grind only
+                        (routine, e, at.now, at.next, at.inside, same_len, start.apart.0.2 l),
+                  ((omega (numbers, at.next, at.inside, same_len, args.ys.fits), tt),
+                  λ v grows done_ i i<n.
+                    let before_ =
+                      squares v (more run.locks grows) (done_before run old.open_ done_) in
+                    let (_, (_, (_, new))) = done_new run {v = v} (λ _ _ _ k. k) done_ in
+                    below_next
+                      (λ i. checked (get mem_bits (seen v) args.ys i) (
+                        checked (get mem_bits (seen v) args.xs i) (
+                          checked (get mem_bits (seen v) args.xs i) (
+                            at_index mem_bits (seen v) args.ys i
+                            ≡ mul (at_index mem_bits (seen v) args.xs i)
+                                (at_index mem_bits (seen v) args.xs i)))))
+                      u.loop1_index (λ i i<k. before_ i (rw at.now.0 i<k))
+                      (omega (at.inside, same_len) & S.zero_one, (at.inside & S.zero_one,
+                        (at.inside & S.zero_one,
+                        subst
+                          (λ j.
+                            at_index mem_bits (seen v) args.ys j
+                            ≡ mul (at_index mem_bits (seen v) args.xs j)
+                                (at_index mem_bits (seen v) args.xs j))
+                          at.now.0
+                          (at_kept mem_bits {w = settled v due} {now = seen v} args.ys k refl
+                            ∙ new
+                            ∙ sym (
+                                rw
+                                  (at_kept mem_bits {w = settled v due} {now = seen v} args.xs k
+                                    refl)
+                                  refl)))))
+                      i (rw (← at.next.0) i<n))))))
+        λ now u here test.
+          let (i≤n, (steady, (all, (owns, (_, squares))))) = here.invariant in
+          waits_along G.spec_duty args G.group deps.1 start requires.0 all refl (λ _ _ _. refl)
+            λ end waited whole. record {
+              owned = λ _ _. all_back start whole;
+              ensures = λ back can i i<n.
+                  let (_, (_, (_, square_))) =
+                    squares end waited.locks waited.finished i
+                      (omega (i<n, at_end args.xs test i≤n)) in
+                  ((omega (i<n, same_len),
+                      can (elem args.ys i)
+                        (grind only (routine, in_region args.ys i (omega (i<n, same_len))))),
+                    ((i<n, can (elem args.xs i) (grind only (routine, in_region args.xs i i<n))),
+                    ((i<n, can (elem args.xs i) (grind only (routine, in_region args.xs i i<n))),
+                    at_kept mem_bits {w = seen end} {now = settled end back} args.ys i refl
+                      ∙ square_
+                      ∙ sym (
+                          rw
+                            (at_kept mem_bits {w = seen end} {now = settled end back} args.xs i
+                              refl)
+                            refl))));
+              pays = λ m. ap (λ f. f m) whole.held;
+            })

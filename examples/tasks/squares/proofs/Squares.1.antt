@@ -1,0 +1,60 @@
+from Prim.Native.Nat use suc, ℕ
+from goverify.GV.Auto use routine
+from goverify.GV.Facts use differ, not_nil
+from goverify.GV.Operators use view_region
+from goverify.GV.Parts use in_view, parts
+from goverify.GV.Proof use after_store, can_read, reads_old, unchanged, writes_old
+from goverify.GV.Solve use at_beside, at_kept, at_same, nil_empty, sizes, text_len_is, words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use elem, mem_bits, same, to_int
+use goverify.Generated.examples_tasks_squares_Squares_2e1 as G
+from native.Int use up
+from std.Bool use false
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt,
+      λ given. (tt,
+        λ given2. (tt,
+          λ given3. ((omega (words, text_len_is, given, given2, given3), tt),
+            λ given4. (omega (words, text_len_is, given, given2, given3, given4), tt))))),
+    λ requires.
+      let k : ℕ = up (to_int args.i) in
+      let apart_ : same (elem args.xs k) (elem args.ys k) ≡ false =
+        let nx = not_nil args.xs {i = k} requires.1.1.1.0.0.1 in
+        let ny = not_nil args.ys {i = k} requires.1.1.1.1.0.1 in
+        let in_y = in_view args.ys k (suc k) k ny omega omega in
+        let in_x = in_view args.xs k (suc k) k nx omega omega in
+        differ {r = view_region args.ys k (suc k)} _ _
+          (grind only (in_x, start.apart.0.2 (elem args.xs k))) in_y in
+      (grind only (routine, start.writes, can_read start, start.reads, start.apart, reads_old start,
+          writes_old start, requires),
+        (grind only (routine, parts, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start, requires, sizes args.xs, nil_empty args.xs,
+          sizes args.ys, nil_empty args.ys),
+        (grind only (routine, parts, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start, requires, sizes args.xs, nil_empty args.xs,
+          sizes args.ys, nil_empty args.ys),
+        record {
+          owned = grind only (routine, parts, start.writes, can_read start, start.reads,
+              start.apart, reads_old start, writes_old start, requires, sizes args.xs,
+              nil_empty args.xs, sizes args.ys, nil_empty args.ys);
+          then = finishes (after_store (unchanged start)) λ back can.
+              (grind only (routine, parts, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, requires, can, sizes args.xs,
+                  nil_empty args.xs, sizes args.ys, nil_empty args.ys),
+                (grind only (routine, parts, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, requires, can, sizes args.xs,
+                  nil_empty args.xs, sizes args.ys, nil_empty args.ys),
+                (grind only (routine, parts, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, requires, can, sizes args.xs,
+                  nil_empty args.xs, sizes args.ys, nil_empty args.ys),
+                at_kept mem_bits args.ys k refl
+                  ∙ at_same mem_bits w args.ys k _
+                  ∙ sym (
+                      rw
+                        (at_kept mem_bits args.xs k refl
+                          ∙ at_beside mem_bits w (elem args.ys k) _ args.xs k apart_)
+                        refl))));
+        }))))

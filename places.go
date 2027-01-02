@@ -215,6 +215,7 @@ func (v *valueBuilder) logicAt(pos token.Pos) *logic {
 	locals := map[string]ir.Value{}
 	l.entry, l.names = l.names, locals
 	l.shared = slices.Clip(v.shared)
+	l.tasks = v.group
 	scope := guard.Ptr(guard.Ptr(v.info.Scopes[v.goFunction().Type]).Innermost(pos))
 	for obj := range v.vars {
 		_, visible := scope.LookupParent(obj.Name(), pos)
