@@ -45,6 +45,7 @@ type place struct {
 	valid string            // proves W.Valid of the world, or ""
 	safe  string            // the kind of the holes for safety, or empty for safe
 	sync  synced
+	tasks gathering
 }
 
 func (p place) nextID() string {
@@ -120,7 +121,7 @@ func outlined(p *ir.Program) (string, []Hole, *definitions) {
 	for _, v := range defs.vars {
 		start.set("s."+v.name, o.text(v.value, start))
 	}
-	known := start.facts
+	known, binding := start.facts, ""
 	if !o.trivial("spec_pre") {
 		start.learn("requires")
 	}
@@ -138,8 +139,11 @@ func outlined(p *ir.Program) (string, []Hole, *definitions) {
 		}
 		start.sync.on = true
 		o.learnSync(o.body("spec_pre"), "requires", &start)
+		if o.gathers() {
+			binding = o.startGathering(&start)
+		}
 	}
-	goal := o.command(defs.bodies["body"], start, func(end string, at place) string { return o.hole("unreachable", at) })
+	goal := binding + o.command(defs.bodies["body"], start, func(end string, at place) string { return o.hole("unreachable", at) })
 	defined := o.defined(defs.bodies["spec_pre"], place{facts: known}, "defined")
 	proof := ""
 	if o.parts.Len() > 0 {
@@ -401,6 +405,8 @@ func (o *outline) borrowed(p position, at place) string {
 // named definition.
 func (o *outline) holds(name string, at place) string {
 	switch {
+	case o.gathers() && o.none(name):
+		return "(holds_back start " + o.along(at) + ")"
 	case o.none("spec_keeps") && o.none("spec_takes") && o.none(name):
 		return "nothing"
 	case at.held != "" && (at.extra == "" && o.none(name) || at.extra == name && o.text(o.body(name), place{}) != ""):
@@ -623,6 +629,10 @@ func (o *outline) command(c term, at place, next after) string {
 		return o.sync(c.args[0], at, next)
 	case "C.act":
 		return o.act(c, at, next)
+	case "U.start_task":
+		return o.startTask(c, at, next)
+	case "U.wait_all":
+		return o.waitTasks(at, next)
 	case "C.check":
 		_, e := open(c.args[1])
 		_, a := open(c.args[2])
@@ -780,6 +790,9 @@ func (o *outline) store(c term, at place, next after) string {
 		owned = o.hole("writable", at)
 	}
 	at.world, at.next = "", at.nextID()
+	if at.tasks.along != "" {
+		at.tasks.along = "(along_store " + at.tasks.along + " _ _)"
+	}
 	switch {
 	case at.held == "nothing" || at.held == "":
 	case o.moves():
@@ -823,6 +836,10 @@ func (o *outline) call(c term, at place, next after) string {
 		requires = "λ lent can.\n    " + indent(o.says(pre, before, "requires"), 4)
 	}
 	result, now, returned := o.fresh("r"), o.fresh("later"), o.fresh("returned")
+	along, world := "", at.world
+	if at.tasks.along != "" {
+		along = o.along(at)
+	}
 	at.set(v, result)
 	at.world, at.held, at.valid = now, "", returned+".valid"
 	if at.sync.on {
@@ -833,8 +850,14 @@ func (o *outline) call(c term, at place, next after) string {
 	}
 	at.learn(returned+".ensures", returned+".frame.heap", returned+".frame.own", returned+".frame.next", returned+".gains.full", returned+".gains.part",
 		returned+".gains.pos", returned+".gains.source", returned+".apart")
+	binding := ""
+	if along != "" && !strings.Contains(along, "?") {
+		all := o.fresh("all")
+		binding = "\nlet " + all + " = along_call " + along + " " + returned + ".frame " + returned + ".valid (λ l e. " + o.hole("spared", at) + ") (λ t e. " + o.hole("spared", at) + ") in\n"
+		o.stepped(&at, all, taskStep{along: along, world: world, growth: "(same_locks " + returned + ".frame.locks)"})
+	}
 	return join(fields("meets", meets, "lent", lent, "requires", requires,
-		"then", "λ "+result+" "+now+" _ _ "+returned+". "+o.command(rest, at, next)), safe...)
+		"then", "λ "+result+" "+now+" _ _ "+returned+". "+binding+o.command(rest, at, next)), safe...)
 }
 
 // loop proves the conditions of a loop. The body and the exit of an outer
@@ -893,6 +916,13 @@ func (o *outline) loop(name string, at place, next after) string {
 		inside.learn("not_nil " + stated + at + " _ " + u + "." + info.counter + " (below " + test + ")")
 	}
 	outside := inside
+	all := ""
+	if o.gathers() {
+		inside.held = ""
+		inside.facts = slices.DeleteFunc(inside.facts, func(f string) bool { return strings.Contains(f, here+".owned") })
+		all = o.learnTasks(invariantTerm, stated, &inside)
+		outside = inside
+	}
 	invariant := func(when string, at place) string {
 		if o.trivial(name + "_invariant") {
 			return "tt"
@@ -940,10 +970,10 @@ func (o *outline) loop(name string, at place, next after) string {
 		}
 		return next(end, at)
 	})
-	exit := next("C.next", outside)
+	exit := all + next("C.next", outside)
 	o.part = part
 	names := now + " " + u + " " + here + " " + test
-	body = binding + body
+	body = binding + all + body
 	if named {
 		if _, ok := o.proved[name]; !ok {
 			o.proved[name] = statement
@@ -1027,6 +1057,7 @@ var vocabulary = []struct{ module, names string }{
 	{"goverify.GV.Facts", "dec_enc eqb_nat"},
 	{"goverify.GV.Locks", "frozen_is"},
 	{"goverify.GV.LockSteps", "below_by can_wait held_again held_still held_through holds_last locked_more more not_in returned_last same_locks settled_less settled_more settled_none settled_still under_less under_more under_none under_still unlocked unlocked_last"},
+	{"goverify.GV.Gather", "all_back along_call along_start along_store along_task before done_before done_call done_new holds_back lends not_task starts_one waits_along"},
 	{"goverify.GV.Interface", "it_holds"},
 	{"goverify.GV.Maps", "lookup"},
 	{"goverify.GV.Parts", "parts placed"},

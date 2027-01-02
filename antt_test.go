@@ -178,6 +178,7 @@ func TestAnttOutlineSteps(t *testing.T) {
 		"(places at, (reads_own at now (writable ",
 		"then = goes_on at.inside (after_store here.owned) (λ i2 i2<n. (?defined2, ?invariant_next));")
 	containsAll(t, outline("pointers", "Count"), "continues ", "?decreases", "loops (record { apart = ?apart; full = ?full; part = ?part }) ?bounded_start (?invariant_start, ")
+	containsAll(t, outline("tasks/fill", "Fill"), "let all = along_start ", "starts_one ", "waits_along ", "?promised")
 	// Too long to be one readable proof
 	containsAll(t, outline("gobra/issues/000006", "foo"), "?rest")
 }

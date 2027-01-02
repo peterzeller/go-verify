@@ -253,6 +253,11 @@ func (o *outline) under(k sharedMutex, at place) string {
 // knownFact proves a fact about mutexes that a callee or the end needs.
 func (o *outline) knownFact(f term, at place) string {
 	s := at.sync
+	if o.gathers() {
+		if proof := o.taskFact(f, at); proof != "" {
+			return proof
+		}
+	}
 	if k, ok := o.sharedTerm(f, at); ok {
 		if k, ok := o.find(k.name, k.root, at); ok {
 			return o.sharedNow(k, at)
@@ -464,7 +469,9 @@ func (o *outline) passed(e term, at place) map[string]string {
 		e = rest
 	}
 	if len(e.args) == 1 {
-		text := strings.TrimSuffix(strings.TrimPrefix(e.args[0].head, "(record { "), " })")
+		text, _, _ := strings.Cut(e.args[0].head, ", (U.rank_of ") // of a task
+		text = strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(text, "("), "(record { "), " })")
+		text = strings.TrimPrefix(text, "record { ")
 		for _, part := range strings.Split(text, "; ") {
 			if name, value, ok := strings.Cut(part, " = "); ok {
 				out["args."+name] = o.text(atom(value), at)
@@ -592,7 +599,16 @@ func (o *outline) ends(ensures, result string, at place) string {
 	if same {
 		pays = orSame(at.sync.agrees)
 	}
-	return fields("owned", "λ _ _. "+o.holds("spec_gives", at), "ensures", ensures, "pays", o.orHole(pays, "pays", at))
+	owned := ""
+	switch {
+	case !o.gathers():
+		owned = o.holds("spec_gives", at)
+	case at.known[o.tasksVar()] == "[]" && o.none("spec_gives"):
+		owned = "all_back start " + o.along(at)
+	default:
+		owned = o.hole("owned", at)
+	}
+	return fields("owned", "λ _ _. "+owned, "ensures", ensures, "pays", o.orHole(pays, "pays", at))
 }
 
 // inLoop is what a loop's test, body and exit know of mutexes, if steady proves
