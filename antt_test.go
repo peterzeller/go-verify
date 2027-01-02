@@ -734,9 +734,12 @@ func TestAnttSoundness(t *testing.T) {
 	defer c.closeAntt()
 	p := c.openAntt(t.TempDir())
 	p.list()
-	ok, log := p.run(p.path("GV", "Sound"))
-	if !ok || strings.Contains(log, "axiom") {
-		t.Fatal(log)
+	// Sound is about sequential functions, the others are about goroutines.
+	for _, module := range []string{"Sound", "Goroutine", "Thread", "Schedule", "Together", "Link"} {
+		ok, log := p.run(p.path("GV", module))
+		if !ok || strings.Contains(log, "axiom") {
+			t.Errorf("%s: %s", module, log)
+		}
 	}
 }
 
