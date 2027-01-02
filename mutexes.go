@@ -596,7 +596,8 @@ func (s *source) stepsOf(f *function) bool {
 				case *ast.GoStmt:
 					found = true
 				case *ast.CallExpr:
-					found = found || s.mutexMethod(x) != "" || s.groupMethod(x) != ""
+					m := s.groupMethod(x)
+					found = found || s.mutexMethod(x) != "" || m != "" && m != "Done"
 				}
 			}
 		}
@@ -843,9 +844,13 @@ func (v *valueBuilder) startGoroutine(x *ast.GoStmt) ir.Cmd {
 	}
 	v.checkOrder(c)
 	var seq steps
+	v.starting = true
 	n, spec, args := v.arguments(c, name, actuals, &seq)
 	if len(ir.HeldIn(spec.Post)) > 0 {
 		v.reject(x, "go with a function that returns while it holds a mutex, so nobody would unlock it")
+	}
+	if spec.Done {
+		return seq.then(v.startAnnounced(x, n, args, actuals, v.called(name)))
 	}
 	checks := v.asserts("before", c, c.Pos())
 	return seq.then(block(append(checks, ir.Start{ID: n, Args: record(args)})))

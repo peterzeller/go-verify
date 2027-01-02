@@ -1,0 +1,54 @@
+package workers
+
+import "sync"
+
+func set(x *int, v int, wg *sync.WaitGroup) {
+    borrows write(x)
+    requires x != nil && completion(wg, *x == v)
+}
+
+func Pair(v int) (a, b int) {
+    ensures a == v && b == v + 1
+
+    func 1() {
+        borrows write(&b)
+        requires completion(&wg, b == v + 1)
+    }
+}
+
+func fill(xs []int, v int, wg *sync.WaitGroup) {
+    borrows write(xs)
+    requires completion(wg, forall i in 0..len(xs) { xs[i] == v })
+    loop 1 as n {
+        invariant forall j in 0..n { xs[j] == v }
+    }
+}
+
+func Fill(xs []int, v int) {
+    requires len(xs) <= 1000000000
+    borrows write(xs)
+    ensures forall i in 0..len(xs) { xs[i] == v }
+    loop 1 {
+        invariant 0 <= i
+        invariant write(xs[min(i, len(xs)):])
+        invariant after(&wg, forall j in 0..min(i, len(xs)) { xs[j] == v })
+        decreases integer(len(xs)) - i + 1000
+    }
+}
+
+func Doubled(xs []int) (ys []int) {
+    requires len(xs) <= 1000000
+    borrows read(xs)
+    ensures write(ys) && len(ys) == len(xs)
+    ensures forall i in 0..len(xs) { ys[i] == 2 * xs[i] }
+    loop 1 as n {
+        invariant credits(wg) == len(xs) - n
+        invariant write(ys[n:]) && len(ys) == len(xs)
+        invariant after(wg, write(ys) && forall i in 0..n { ys[i] == 2 * old(xs[i]) })
+    }
+    func 1() {
+        requires 0 <= i && i < len(ys)
+        borrows write(&ys[i])
+        requires completion(wg, ys[i] == 2 * x)
+    }
+}

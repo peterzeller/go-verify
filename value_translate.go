@@ -36,7 +36,8 @@ type valueBuilder struct {
 	origins map[ir.Var]ir.Value // what a variable holds that never changes
 	changed map[types.Object]bool
 
-	group *taskGroup // see waitgroups.go
+	group    *taskGroup // see waitgroups.go
+	starting bool       // the arguments are those of a go statement
 }
 
 // Both contracts and executable code contain Go expressions. Only an

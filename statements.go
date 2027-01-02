@@ -203,6 +203,9 @@ func (v *valueBuilder) command(st ast.Stmt) ir.Cmd {
 	case *ast.AssignStmt:
 		switch x.Tok {
 		case token.DEFINE, token.ASSIGN:
+			if v.declaresGroup(x.Lhs, x.Rhs) {
+				return ir.Skip{}
+			}
 			return v.assign(x.Lhs, x.Rhs)
 		}
 		if len(x.Lhs) != 1 || len(x.Rhs) != 1 {
@@ -277,6 +280,9 @@ func (v *valueBuilder) declaration(x *ast.DeclStmt) ir.Cmd {
 func (v *valueBuilder) variables(x *ast.DeclStmt, spec *ast.ValueSpec) ir.Cmd {
 	if len(spec.Names) == 0 {
 		v.reject(x, "missing declaration name")
+	}
+	if len(spec.Names) == 1 && v.declaresGroup([]ast.Expr{spec.Names[0]}, spec.Values) {
+		return ir.Skip{}
 	}
 	if len(spec.Values) != 0 {
 		lhs := make([]ast.Expr, len(spec.Names))

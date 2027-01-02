@@ -114,7 +114,7 @@ func (o *outline) lending(id, along string, args map[string]string, at place) st
 	after := inside
 	after.learn("z.old", "z.new", "z.lent", "z.shows", "z.owns", "done_")
 	after.set("result", "tt")
-	return fields("meets", o.dep(o.duties[id]), "told", o.honest()+"."+strconv.Itoa(promise)+"", "order", "before "+depth+" requires.0 omega",
+	return fields("meets", o.dep(o.duties[id]), "told", o.honest()+strings.Repeat(".1", promise)+".0", "order", "before "+depth+" requires.0 omega",
 		"apart", o.hole("apart", at), "full", o.hole("full", at), "part", o.hole("part", at), "outside", outside,
 		"same_", same, "stays", stays,
 		"requires", "λ now first. "+o.says(o.body(callee+"_pre"), first, "requires"),

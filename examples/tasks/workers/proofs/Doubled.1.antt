@@ -1,0 +1,17 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Parts use parts
+from goverify.GV.Proof use after_store, unchanged
+from goverify.GV.Solve use nil_empty
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_tasks_workers_Doubled_2e1 as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt,
+      λ given. (tt, λ given2. (grind only (routine, start.apart, given, given2), tt))),
+    λ requires. (grind only (routine, requires),
+      record {
+        owned = grind only (routine, parts, start.writes, requires, nil_empty args.ys);
+        then = finishes (after_store (unchanged start)) λ back can.
+            (grind only (routine, parts, requires, can, nil_empty args.ys), grind only routine);
+      }))

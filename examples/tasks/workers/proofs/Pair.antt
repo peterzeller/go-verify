@@ -1,0 +1,86 @@
+from Prim.Native.Nat use suc
+from goverify.GV.Auto use routine
+from goverify.GV.Gather use
+    all_back, along_alloc, along_start, along_task, before, done_before, done_new, lends,
+    starts_one, waits_along
+from goverify.GV.Goroutine use Conditions
+from goverify.GV.Proof use nothing_asked
+use goverify.GV.Share as S
+from goverify.GV.Wrap use wrap
+use goverify.Generated.examples_tasks_workers_Pair as G
+from native.Rat use 𝟙
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. tt),
+    λ requires.
+      let before_a = along_start {c = G.spec} start requires.0 in
+      let before_b = along_alloc before_a _ in
+      let none_runs = along_alloc before_b _ in
+      ((omega wrap, omega wrap), nothing_asked, (omega wrap, nothing_asked,
+        starts_one {ps = G.promises} deps.2 none_runs.open_ none_runs.valid none_runs.next
+          (lends
+            (record {
+              meets = deps.0;
+              told = deps.2.0;
+              order = before 0 requires.0 omega;
+              apart = grind only routine;
+              full = grind only routine;
+              part = grind only routine;
+              outside = λ _ _. refl;
+              same_ = λ _ _. refl;
+              stays = λ _ _ _ _. refl;
+              requires = λ now first. refl;
+              ensures = λ old now v v' z done_.
+                  (grind only (routine, z.shows), grind only (routine, z.new, done_));
+            })
+            none_runs.valid)
+          λ now lent due run.
+            let one_runs = along_task none_runs run λ l r n. grind routine in
+            (omega wrap, nothing_asked,
+              starts_one {ps = G.promises} deps.2 one_runs.open_ one_runs.valid one_runs.next
+                (lends
+                  (record {
+                    meets = deps.1;
+                    told = deps.2.1.0;
+                    order = before 0 requires.0 omega;
+                    apart = grind only routine;
+                    full = grind only (routine, run.own);
+                    part = grind only (routine, run.own);
+                    outside = grind only routine;
+                    same_ = λ _ _. refl;
+                    stays = λ _ _ _ _. refl;
+                    requires = λ now first. refl;
+                    ensures = λ old now v v' z done_.
+                        (grind only (routine, z.shows), grind only (routine, z.new, done_));
+                  })
+                  one_runs.valid)
+                λ now2 lent due run2.
+                  let both_run = along_task one_runs run2 λ l r n. grind routine in
+                  (omega wrap, nothing_asked,
+                    waits_along G.spec_duty args G.group deps.2 start requires.0 both_run refl
+                      (λ _ _ _. refl)
+                      λ end waited whole.
+                        let b_set = done_new run2 {v = end} (λ _ _ _ k. k) waited.finished in
+                        let a_set =
+                          done_new run {v = end} (λ _ _ _ k. k)
+                            (done_before run2 one_runs.open_ waited.finished) in
+                        let a_back : end.own (w.next, 0) ≡ 𝟙 =
+                          waited.own (w.next, 0) (grind only (routine, run.next))
+                          ∙ run2.returned (w.next, 0) (grind only (routine, run.next)) refl refl
+                          ∙ run.returned (w.next, 0) omega refl refl
+                          ∙ S.sum_zero _ _ (ap (λ f. f (w.next, 0)) requires.0.alone)
+                          ∙ grind only routine in
+                        let b_back : end.own (suc w.next, 0) ≡ 𝟙 =
+                          waited.own (suc w.next, 0) (grind only (routine, run.next))
+                          ∙ run2.returned (suc w.next, 0) (grind only (routine, run.next)) refl refl
+                          ∙ run.returned (suc w.next, 0) omega refl refl
+                          ∙ S.sum_zero _ _ (ap (λ f. f (suc w.next, 0)) requires.0.alone)
+                          ∙ grind only routine in
+                        (grind only (routine, a_back), (grind only (routine, b_back),
+                          record {
+                            owned = λ _ _. all_back start whole;
+                            ensures = λ back can.
+                                (grind only (routine, a_set), grind only (routine, b_set));
+                            pays = λ m. ap (λ f. f m) whole.held;
+                          })))))))

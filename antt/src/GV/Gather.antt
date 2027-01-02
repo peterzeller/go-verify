@@ -13,7 +13,7 @@ from goverify.GV.Locks use Mutexes, Settled, quiet
 from goverify.GV.Proof use exists
 use goverify.GV.Share as S
 from goverify.GV.Sound use Start, valid_alloc
-from goverify.GV.TaskSteps use Kept_for, Running_, Starts, Waited, asks, begins, pending, waits
+from goverify.GV.TaskSteps use Kept_for, Running_, Starts, Waited, asks, begins, owed_young, pending, waits
 from goverify.GV.Tasks use
     After, Along, Finished, Honest, Kept_at, Open, Owns, Place, Promises, Returns_, Running,
     Unlocked, Way, due_at, gives_back, kept_by, limit, listed, owed, rank_of, reserved, tokens,
@@ -582,6 +582,21 @@ owns_task {ts = ts} {k = k} {a = a} {w} {now} {b = b} {b'} run valid h apart_ wr
         let r = reads l (reads_of b' l e f) in
         other l (h.part l r) (h.outside l (ap (λ c. c || b.writes l) r))
 
+-- What the function has or gets back exists.
+pub mine_old : {entry : World} {ts : List ℕ} {w : World}
+    → Open entry ts w
+    → Valid w
+    → (l : Loc) → 𝟘 <ᵠ mine w l
+    → l.0 < w.next
+mine_old {ts = ts} {w = w} all valid l some_ = go (N.ltb l.0 w.next) refl
+  where
+    go : (c : Bool) → N.ltb l.0 w.next ≡ c → l.0 < w.next
+    go true e = (N.ltb-eq-true_iff _ _).0 e
+    go false e =
+        let out_ : w.out l ≡ 𝟘 =
+          all.sum l ∙ owed_young ts all.each l ((N.ltb-eq-false_iff _ _).0 e) in
+        exists valid l (subst (λ x. 𝟘 <ᵠ x) (S.sum_zero (w.own l) (w.out l) out_) some_)
+
 -- What the function can use after it waited stays the same when a task starts
 -- that gives back all of its memory.
 pub returns_task :
@@ -589,10 +604,11 @@ pub returns_task :
     {k : World → A → Access} {pre : World → A → Fact} {post : World → A → Unit → World → Fact}
     {a : A} {w now : World} {lent due : Shares} {b : Access}
     → Running_ ps entry ts id (borrowed k pre post) m a w now lent due
+    → Open entry ts w
+    → Valid w
     → Returns_ ts b w
-    → ((l : Loc) → any b l ≡ true → l.0 < w.next)
     → Returns_ (w.next ∷ ts) b now
-returns_task {ts = ts} {w = w} {b = b} run h old = record {
+returns_task {ts = ts} {w = w} {b = b} run all valid h = record {
   apart = h.apart;
   full = λ l e.
       run.returned l (old l (ap (λ c. b.reads l || c) e ∙ or_true (b.reads l))) refl refl
@@ -604,6 +620,13 @@ returns_task {ts = ts} {w = w} {b = b} run h old = record {
       ap (λ c. c || listed ts l.0) ((N.eqb-eq-false_iff w.next l.0).1 (omega (old l e)))
       ∙ h.outside l e;
 }
+  where
+    old : (l : Loc) → any b l ≡ true → l.0 < w.next
+    old l e = go (b.writes l) refl
+      where
+        go : (c : Bool) → b.writes l ≡ c → l.0 < w.next
+        go true f = mine_old {w = w} all valid l (rw (h.full l f) S.zero_one)
+        go false f = mine_old {w = w} all valid l (h.part l (reads_of b l e f))
 
 -- The function still has all of it, and no task runs.
 pub returns_none : {entry w : World} {b : Access} → Open entry [] w → Owns [] b w → Returns_ [] b w

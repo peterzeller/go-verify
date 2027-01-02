@@ -140,6 +140,10 @@ func (s *source) usesOf(f *function) *uses {
 	called := map[*ast.Ident]bool{}
 	for n := range s.evaluated(f.Body) {
 		switch x := n.(type) {
+		case *ast.GoStmt:
+			if g := s.startedBy(f, x.Call); g != nil && g.src.doneWith(g) != nil {
+				out.tasks = append(out.tasks, g)
+			}
 		case *ast.CallExpr:
 			if task := s.taskCall(x); task != nil {
 				x = task

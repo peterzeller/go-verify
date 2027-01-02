@@ -596,6 +596,9 @@ func (l *logic) undefined(name string) bool {
 
 func (l *logic) name(x *expr) ast.Expr {
 	if v, ok := l.names[x.text]; ok {
+		if isGroupPointer(v.Type) {
+			fail(invalid, x.pos, "the sync.WaitGroup %s can only stand in completion, after and credits", x.text)
+		}
 		return l.hold(v, x.text)
 	}
 	if d := l.definition(x.text); d != nil {
@@ -1069,6 +1072,10 @@ func (l *logic) call(x *expr) ast.Expr {
 		return l.hold(l.sharedMutex(arg("shared")), "shared(...)")
 	case "held":
 		return l.hold(l.heldMutex(arg("held")), "held(...)")
+	case "credits":
+		return l.hold(l.credits(x), "credits(...)")
+	case "completion":
+		fail(invalid, x.pos, "completion can only stand in a requires clause, alone or under &&")
 	case "after":
 		return l.hold(l.afterTasks(x), "after(...)")
 	case "sametype":

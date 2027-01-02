@@ -422,7 +422,7 @@ func (s *source) capture(root *function, l *locals, c changes, uses map[types.Ob
 				}
 				if lit := l.static[obj]; lit != nil && called[id] {
 					f.calls[lit] = true
-				} else if !within(f, obj.Pos()) {
+				} else if !within(f, obj.Pos()) && !isGroup(obj.Type()) {
 					free[f][obj] = true
 				}
 			}

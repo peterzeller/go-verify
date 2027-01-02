@@ -83,6 +83,9 @@ type Contract struct {
 	Concurrent bool
 	// Gathers is set if the function starts tasks of a wait group.
 	Gathers bool
+	// Done is set if the function calls Done of a wait group that it got. It does
+	// so at its end, and only a go statement calls it.
+	Done bool
 	// Depth counts how often the tasks that the function starts, itself or in a
 	// function that it calls, start tasks themselves. It is 0 without tasks.
 	Depth int

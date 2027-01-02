@@ -5,15 +5,15 @@ from goverify.GV.Facts use eqb_refl
 from goverify.GV.Operators use invert, negate, quot, rem
 from goverify.GV.Solve use numbers, to_int_lit
 from goverify.GV.World use
-    Bits, Slice, add, bits, bits_ext, bits_fits, bits_val, capacity, eqb, len, lit, mul, of_int,
-    same_pair, same_unit, sub, to_int, word
+    Bits, Slice, add, bits, bits_ext, bits_fits, bits_val, capacity, eqb, larger, len, lit, mul, of_int,
+    same_pair, same_unit, smaller, sub, to_int, word
 use native.Bool as N
 use native.Int as Z
 from native.Int use up, ℤ
 use native.Nat as M
 from native.Nat use mod-eq_of_lt
 from std.Bool use Bool, cond, false, true
-from std.Logic use ◌≢◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 -- 1 if the sign bit is set
@@ -116,6 +116,36 @@ equal_val e = ap (λ z. z.val) e
 pub by_val : {n : ℕ} {x y : Bits n} → x.val ≡ y.val → x ≡ y
 by_val e = bits_ext e
 
+-- ── `min` and `max`
+
+-- One of the two numbers, and which one
+abbrev pub Chosen : {n : ℕ} → Bits n → Bits n → Type 0
+Chosen z x = (z.val ≡ x.val) × (to_int z ≡ to_int x)
+
+pub smaller_val : {n : ℕ} (x y : Bits n)
+    → (Chosen (smaller x y) x × (Z.◌≤◌ (to_int x) (to_int y)))
+      ⊎ (Chosen (smaller x y) y × (Z.◌≤◌ (to_int y) (to_int x)))
+unfolding smaller
+smaller_val x y = go (Z.ltb (to_int y) (to_int x)) refl
+  where
+    go : (c : Bool) → Z.ltb (to_int y) (to_int x) ≡ c
+        → (Chosen (cond c y x) x × (Z.◌≤◌ (to_int x) (to_int y)))
+          ⊎ (Chosen (cond c y x) y × (Z.◌≤◌ (to_int y) (to_int x)))
+    go true e = inr ((refl, refl), omega (Z.linear, (Z.ltb-eq-true_iff _ _).0 e))
+    go false e = inl ((refl, refl), omega (Z.linear, (Z.ltb-eq-false_iff _ _).0 e))
+
+pub larger_val : {n : ℕ} (x y : Bits n)
+    → (Chosen (larger x y) x × (Z.◌≤◌ (to_int y) (to_int x)))
+      ⊎ (Chosen (larger x y) y × (Z.◌≤◌ (to_int x) (to_int y)))
+unfolding larger
+larger_val x y = go (Z.ltb (to_int x) (to_int y)) refl
+  where
+    go : (c : Bool) → Z.ltb (to_int x) (to_int y) ≡ c
+        → (Chosen (cond c y x) x × (Z.◌≤◌ (to_int y) (to_int x)))
+          ⊎ (Chosen (cond c y x) y × (Z.◌≤◌ (to_int x) (to_int y)))
+    go true e = inr ((refl, refl), omega (Z.linear, (Z.ltb-eq-true_iff _ _).0 e))
+    go false e = inl ((refl, refl), omega (Z.linear, (Z.ltb-eq-false_iff _ _).0 e))
+
 -- ── Division, which rounds toward zero
 
 pub quot_parts : (a : ℤ) (k : ℕ)
@@ -180,7 +210,8 @@ pub rem_const : (a : ℤ) (k : ℕ)
 rem_const a k h l = rw (lit_int k l) (rem_parts a k h)
 
 pub ruleset wrap = (numbers, Z.division, signed, add_val, sub_val, mul_const, const_mul, lit_val,
-    negate_val, invert_val, len_val, quot_const, rem_const, same_val, other_val, equal_val, by_val)
+    negate_val, invert_val, len_val, quot_const, rem_const, same_val, other_val, equal_val, by_val, smaller_val,
+    larger_val)
 
 -- ── Products
 

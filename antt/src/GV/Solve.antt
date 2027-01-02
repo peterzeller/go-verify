@@ -19,7 +19,7 @@ from native.Rat use 𝟙 as 𝟙ᵠ
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌∷◌
 from std.Logic use ◌≢◌
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- ── Words: `omega words`
 
@@ -534,6 +534,19 @@ item_other (suc n) z a (suc i) zero x h = refl
 item_other (suc n) z a (suc i) (suc j) x h = item_other n z a.1 i j x λ e. h (ap suc e)
 
 -- ── Loops over positions
+
+-- Something holds below `n` if it holds below `k` and for the rest.
+pub below_rest : (P : ℕ → Type 0) (k n : ℕ)
+    → ((i : ℕ) → i < k → P i)
+    → ((i : ℕ) → k + i < n → P (k + i))
+    → (i : ℕ) → i < n → P i
+below_rest P k n first rest i i<n = go (N.ltb i k) refl
+  where
+    go : (c : Bool) → N.ltb i k ≡ c → P i
+    go true e = first i ((N.ltb-eq-true_iff _ _).0 e)
+    go false e =
+        let k≤i : k ≤ i = (N.ltb-eq-false_iff _ _).0 e in
+        subst P (omega k≤i) (rest (i - k) (omega (k≤i, i<n)))
 
 -- What holds below `n` and at `n` holds below `n + 1`.
 pub below_next :

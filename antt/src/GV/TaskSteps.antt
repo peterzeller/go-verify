@@ -125,7 +125,7 @@ mod _ {entry : World} {next : ℕ} {locks : Mutexes} {own : Shares} where
           (owed_grows ts (λ u e. each u (later_listed t u ts e)) grows l)
 
 -- Nothing is owed of objects that didn't exist when the tasks were started.
-owed_young : {entry : World} {next : ℕ} {locks : Mutexes} {own : Shares} (ts : List ℕ)
+pub owed_young : {entry : World} {next : ℕ} {locks : Mutexes} {own : Shares} (ts : List ℕ)
     → ((t : ℕ) → listed ts t ≡ true → Running entry next locks own t)
     → (l : Loc) → next ≤ l.0
     → owed locks ts l ≡ 𝟘
